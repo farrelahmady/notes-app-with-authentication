@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FormError } from "../auth/FormError.tsx";
 import {
   NOTE_FORM_MESSAGES,
@@ -67,6 +67,9 @@ export function NoteForm({
   const [localFormError, setLocalFormError] = useState<string | null>(null);
   const [internalPending, setInternalPending] = useState(false);
   const submitLockRef = useRef(false);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const contentInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const formErrorRef = useRef<HTMLDivElement | null>(null);
 
   const isPending = Boolean(pending || submitting || internalPending);
   const isDisabled = isPending || disabled;
@@ -92,6 +95,24 @@ export function NoteForm({
   const contentDescribedBy = effectiveFieldErrors.content
     ? `${contentHintId} ${contentErrorId}`
     : contentHintId;
+
+  useEffect(() => {
+    if (effectiveFieldErrors.title) {
+      titleInputRef.current?.focus();
+      return;
+    }
+    if (effectiveFieldErrors.content) {
+      contentInputRef.current?.focus();
+      return;
+    }
+    if (summaryMessage) {
+      formErrorRef.current?.focus();
+    }
+  }, [
+    effectiveFieldErrors.title,
+    effectiveFieldErrors.content,
+    summaryMessage,
+  ]);
 
   function updateValues(nextTitle: string, nextContent: string) {
     setTitle(nextTitle);
@@ -145,7 +166,11 @@ export function NoteForm({
       aria-describedby={summaryMessage ? formErrorId : undefined}
       className={`flex w-full min-w-0 flex-col gap-4${className ? ` ${className}` : ""}`}
     >
-      <FormError id={formErrorId} message={summaryMessage} />
+      <FormError
+        id={formErrorId}
+        message={summaryMessage}
+        elementRef={formErrorRef}
+      />
 
       <div className="flex w-full min-w-0 flex-col gap-1.5">
         <label
@@ -155,6 +180,7 @@ export function NoteForm({
           Judul
         </label>
         <input
+          ref={titleInputRef}
           id={titleId}
           name="title"
           type="text"
@@ -196,6 +222,7 @@ export function NoteForm({
           Isi
         </label>
         <textarea
+          ref={contentInputRef}
           id={contentId}
           name="content"
           value={content}

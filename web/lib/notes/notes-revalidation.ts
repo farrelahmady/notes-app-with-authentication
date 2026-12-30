@@ -49,6 +49,17 @@ export function buildNoteEditHref(
   return noteRouteHref(noteId, "/edit", query);
 }
 
+export function buildNoteCreateHref(query?: unknown): string {
+  const base = `${NOTES_LIST_PATH}/new`;
+  const normalized = normalizeSearchQuery(query);
+  if (normalized.length === 0) {
+    return base;
+  }
+  const params = new URLSearchParams();
+  params.set("q", normalized);
+  return `${base}?${params.toString()}`;
+}
+
 /**
  * Mengambil hanya parameter q dari query string/URLSearchParams saat ini lalu
  * menyusun href daftar yang aman. Parameter lain tidak diteruskan.
@@ -144,4 +155,27 @@ export function completeNoteDeleteNavigation(
   });
   options.replace(href);
   return href;
+}
+
+export interface CompleteNoteEditorNavigationOptions extends RevalidateNotesListOptions {
+  noteId: string;
+  navigate: (href: string) => void;
+}
+
+/**
+ * Menyelesaikan alur setelah create/update sukses: revalidasi daftar/pencarian
+ * dengan q aktif tanpa menghapus filter, lalu arahkan pengguna ke detail
+ * catatan memakai id dari respons server.
+ */
+export function completeNoteEditorNavigation(
+  options: CompleteNoteEditorNavigationOptions,
+): string {
+  const detailHref = buildNoteDetailHref(options.noteId, options.q);
+  revalidateNotesList({
+    q: options.q,
+    refresh: options.refresh,
+    router: options.router,
+  });
+  options.navigate(detailHref);
+  return detailHref;
 }

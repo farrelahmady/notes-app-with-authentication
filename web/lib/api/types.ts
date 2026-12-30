@@ -34,6 +34,11 @@ export interface Note {
   updated_at: string;
 }
 
+export interface NoteWriteRequest {
+  title: string;
+  content: string;
+}
+
 export interface RegisterRequest {
   email: string;
   password: string;

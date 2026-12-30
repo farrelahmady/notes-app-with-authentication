@@ -1,6 +1,6 @@
 import { apiRequest } from "./client.ts";
 import { ApiError, invalidResponseError } from "./errors.ts";
-import type { Note } from "./types.ts";
+import type { Note, NoteWriteRequest } from "./types.ts";
 
 /**
  * Pemetaan operationId OpenAPI ke method/path untuk endpoint catatan.
@@ -9,7 +9,9 @@ import type { Note } from "./types.ts";
  */
 export const NOTES_OPERATIONS = {
   listNotes: { method: "GET", path: "/notes" },
+  createNote: { method: "POST", path: "/notes" },
   getNote: { method: "GET", path: "/notes/{id}" },
+  updateNote: { method: "PUT", path: "/notes/{id}" },
   deleteNote: { method: "DELETE", path: "/notes/{id}" },
 } as const;
 
@@ -44,6 +46,16 @@ export interface ListNotesOptions {
 }
 
 export interface GetNoteOptions {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+export interface CreateNoteOptions {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+export interface UpdateNoteOptions {
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }
@@ -134,6 +146,33 @@ export async function listNotes(options: ListNotesOptions = {}): Promise<Note[]>
 }
 
 /**
+ * Membuat catatan baru milik pengguna aktif lewat POST /notes. Payload hanya
+ * berisi title dan content; identitas/ownership tetap ditentukan server dari
+ * sesi. Respons 201 diparse ketat sebagai Note.
+ */
+export async function createNote(
+  input: NoteWriteRequest,
+  options: CreateNoteOptions = {},
+): Promise<Note> {
+  const response = await apiRequest<unknown>(NOTES_OPERATIONS.createNote.path, {
+    method: NOTES_OPERATIONS.createNote.method,
+    authMode: "session",
+    body: {
+      title: input.title,
+      content: input.content,
+    },
+    signal: options.signal,
+    fetchImpl: options.fetchImpl,
+  });
+
+  const note = parseNotePayload(response.data);
+  if (!note) {
+    throw invalidResponseError(201);
+  }
+  return note;
+}
+
+/**
  * Mengambil satu catatan milik pengguna aktif lewat GET /notes/{id}. Respons
  * diparse ketat sebagai Note; payload rusak menjadi error aman 502.
  */
@@ -153,6 +192,37 @@ export async function getNote(
 
   const note = parseNotePayload(response.data);
   if (!note) {
+    throw invalidResponseError(200);
+  }
+  return note;
+}
+
+/**
+ * Mengganti catatan milik pengguna aktif lewat PUT /notes/{id}. Id divalidasi
+ * sebelum transport; respons diparse ketat sebagai Note dan harus
+ * mempertahankan id yang diminta.
+ */
+export async function updateNote(
+  noteId: string,
+  input: NoteWriteRequest,
+  options: UpdateNoteOptions = {},
+): Promise<Note> {
+  const response = await apiRequest<unknown>(
+    notePath(NOTES_OPERATIONS.updateNote, noteId),
+    {
+      method: NOTES_OPERATIONS.updateNote.method,
+      authMode: "session",
+      body: {
+        title: input.title,
+        content: input.content,
+      },
+      signal: options.signal,
+      fetchImpl: options.fetchImpl,
+    },
+  );
+
+  const note = parseNotePayload(response.data);
+  if (!note || note.id !== noteId) {
     throw invalidResponseError(200);
   }
   return note;
