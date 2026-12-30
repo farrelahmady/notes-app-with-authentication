@@ -105,6 +105,9 @@ func assertErrorContract(
 	if got := rec.Header().Get("Content-Type"); got != "application/json" {
 		t.Fatalf("Content-Type = %q, want application/json; body=%s", got, rec.Body.String())
 	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store; body=%s", got, rec.Body.String())
+	}
 	headerID := rec.Header().Get(httpapiRequestIDHeader)
 	if len(headerID) != 32 {
 		t.Fatalf("X-Request-ID = %q, want 32 chars", headerID)

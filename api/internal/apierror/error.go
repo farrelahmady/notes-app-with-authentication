@@ -217,10 +217,11 @@ func asAPIError(err error) *APIError {
 }
 
 // Write is the single path for writing API error responses. It always sets
-// Content-Type to application/json, removes details for any status other than
-// 400, fills requestId from the request context (generating one if the request
-// ID middleware is not installed), and mirrors the request ID in the
-// X-Request-ID response header. It never writes plain text or HTML.
+// Content-Type to application/json and Cache-Control to no-store, removes
+// details for any status other than 400, fills requestId from the request
+// context (generating one if the request ID middleware is not installed), and
+// mirrors the request ID in the X-Request-ID response header. It never writes
+// plain text or HTML.
 func Write(w http.ResponseWriter, r *http.Request, status int, envelope ErrorEnvelope) {
 	requestID := EnsureRequestID(r)
 
@@ -234,6 +235,7 @@ func Write(w http.ResponseWriter, r *http.Request, status int, envelope ErrorEnv
 
 	w.Header().Set(RequestIDHeader, requestID)
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: body})
 }

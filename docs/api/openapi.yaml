@@ -917,6 +917,9 @@ components:
       description: >-
         Method not allowed (405 method_not_allowed) from the router fallback.
         Uses the standard JSON error envelope with no details.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
       content:
         application/json:
           schema:
