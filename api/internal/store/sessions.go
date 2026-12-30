@@ -1,0 +1,51 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"time"
+)
+
+const insertSessionSQL = `
+	INSERT INTO sessions (user_id, token_hash, expires_at)
+	VALUES ($1, $2, $3)
+	RETURNING id, user_id, token_hash, expires_at, created_at`
+
+// CreateSession stores a session for userID with the supplied 32-byte SHA-256
+// token digest and expiry time. The digest is persisted as lowercase hex in
+// the TEXT token_hash column; callers must pass the digest, never the raw
+// token. It returns ErrTokenHashAlreadyExists on a duplicate digest,
+// ErrUserNotFound when userID does not exist, and ErrInternal for any other
+// database failure.
+func (s *Store) CreateSession(
+	ctx context.Context,
+	userID int64,
+	tokenHash [sha256.Size]byte,
+	expiresAt time.Time,
+) (Session, error) {
+	storedTokenHash := hex.EncodeToString(tokenHash[:])
+
+	var session Session
+	err := s.db.QueryRowContext(ctx, insertSessionSQL, userID, storedTokenHash, expiresAt.UTC()).Scan(
+		&session.ID,
+		&session.UserID,
+		&session.TokenHash,
+		&session.ExpiresAt,
+		&session.CreatedAt,
+	)
+	if err != nil {
+		switch {
+		case isConstraintViolation(err, pgUniqueViolation, sessionsTokenHashUniqueConstraint):
+			return Session{}, ErrTokenHashAlreadyExists
+		case isConstraintViolation(err, pgForeignKeyViolation, sessionsUserIDForeignKey):
+			return Session{}, ErrUserNotFound
+		default:
+			return Session{}, ErrInternal
+		}
+	}
+
+	session.ExpiresAt = session.ExpiresAt.UTC()
+	session.CreatedAt = session.CreatedAt.UTC()
+	return session, nil
+}
