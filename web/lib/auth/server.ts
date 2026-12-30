@@ -1,13 +1,39 @@
 import { isApiError } from "../api/errors.ts";
 import { serverApiRequest } from "../api/server.ts";
 import type { SessionCheckResult, SessionUser } from "../api/types.ts";
+import {
+  DEFAULT_PROTECTED_PATH,
+  buildLoginUrl,
+  sanitizeNextPath,
+  type LoginReason,
+} from "./redirect.ts";
 
 export const SESSION_ENDPOINT = "/auth/session";
+export const SESSION_COOKIE_NAME = "session";
+export const PROTECTED_NEXT_HEADER = "x-protected-next-path";
+export const PROTECTED_CACHE_CONTROL = "private, no-store";
 
 export interface VerifySessionOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+}
+
+export function hasSessionCookie(
+  cookieHeader: string | null | undefined,
+): boolean {
+  if (typeof cookieHeader !== "string" || cookieHeader.trim().length === 0) {
+    return false;
+  }
+  return cookieHeader.split(";").some((part) => {
+    const separator = part.indexOf("=");
+    if (separator === -1) {
+      return false;
+    }
+    const name = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    return name === SESSION_COOKIE_NAME && value.length > 0;
+  });
 }
 
 function toSessionUser(value: unknown): SessionUser | null {
@@ -34,7 +60,7 @@ export async function verifySession(
   cookieHeader: string | null | undefined,
   options: VerifySessionOptions = {},
 ): Promise<SessionCheckResult> {
-  if (!cookieHeader || cookieHeader.trim().length === 0) {
+  if (!hasSessionCookie(cookieHeader)) {
     return { status: "unauthenticated", reason: "missing_cookie" };
   }
 
@@ -55,7 +81,11 @@ export async function verifySession(
     if (!isApiError(error)) {
       return { status: "unavailable", reason: "upstream" };
     }
-    if (error.status === 400 || error.status === 401) {
+    if (
+      error.status === 400 ||
+      error.status === 401 ||
+      error.code === "INVALID_RESPONSE"
+    ) {
       return { status: "unauthenticated", reason: "invalid" };
     }
     if (error.kind === "network") {
@@ -74,4 +104,60 @@ export async function requireSession(
 ): Promise<SessionUser | null> {
   const result = await verifySession(cookieHeader, options);
   return result.status === "authenticated" ? result.user : null;
+}
+
+type NonAuthenticatedSessionCheck = Exclude<
+  SessionCheckResult,
+  { status: "authenticated" }
+>;
+
+/**
+ * Pemetaan hasil verifikasi ke reason login: tanpa sesi -> session_required,
+ * sesi tidak valid/kedaluwarsa -> session_expired, backend bermasalah ->
+ * session_unavailable. Tidak pernah dipakai untuk sesi authenticated.
+ */
+export function sessionFailureReason(
+  result: NonAuthenticatedSessionCheck,
+): LoginReason {
+  if (result.status === "unavailable") {
+    return "session_unavailable";
+  }
+  return result.reason === "missing_cookie"
+    ? "session_required"
+    : "session_expired";
+}
+
+export type ProtectedAccessDecision =
+  | { allowed: true; user: SessionUser }
+  | { allowed: false; redirectTo: string; reason: LoginReason };
+
+/**
+ * Keputusan guard default-deny yang dipakai middleware dan protected layout.
+ * Hanya status authenticated yang boleh merender konten terproteksi;
+ * unavailable dan unauthenticated selalu menghasilkan redirect login dengan
+ * next yang sudah disanitasi.
+ */
+export function decideProtectedAccess(
+  result: SessionCheckResult,
+  nextPath?: string | null,
+): ProtectedAccessDecision {
+  if (result.status === "authenticated") {
+    return { allowed: true, user: result.user };
+  }
+  const reason = sessionFailureReason(result);
+  const safeNext = sanitizeNextPath(nextPath ?? DEFAULT_PROTECTED_PATH);
+  return {
+    allowed: false,
+    redirectTo: buildLoginUrl({ next: safeNext, reason }),
+    reason,
+  };
+}
+
+export async function guardProtectedRequest(
+  cookieHeader: string | null | undefined,
+  nextPath?: string | null,
+  options: VerifySessionOptions = {},
+): Promise<ProtectedAccessDecision> {
+  const result = await verifySession(cookieHeader, options);
+  return decideProtectedAccess(result, nextPath);
 }
