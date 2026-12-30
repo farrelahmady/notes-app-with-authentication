@@ -63,12 +63,16 @@ yang bukan milik permintaan terbaru.
   error, atau kosong untuk unauthorized).
 - `StatePanel`: panel bersama untuk state kosong, hasil pencarian kosong, dan
   error (`role="alert"`).
-- Kartu catatan memakai daftar semantik, judul sebagai tautan nyata ke
-  `/notes/<id>`, cuplikan maksimal tiga baris dengan `overflow-wrap:anywhere`,
-  metadata `Diperbarui` bila timestamp valid, dan tautan detail dengan nama
-  aksesibel `Lihat detail: <judul>`.
-- Grid responsif satu kolom, dua kolom mulai `md`, tiga kolom mulai `xl`,
-  dengan `min-w-0` dan tanpa lebar piksel tetap.
+- `NotesGrid`: daftar semantik `<ul>` untuk kartu catatan dengan grid responsif
+  satu kolom di bawah `md`, dua kolom mulai `md` (768px), dan tiga kolom mulai
+  `xl` (1280px), memakai `min-w-0` dan tanpa lebar piksel tetap.
+- `NoteCard`: item `<li>` berisi `<article>` untuk satu catatan dari respons API.
+  Judul adalah anchor nyata ke `/notes/<id>` yang membungkus penuh
+  (`overflow-wrap:anywhere`), cuplikan isi maksimal tiga baris, metadata
+  `Diperbarui` bila timestamp valid, dan tautan `Lihat detail` terpisah dengan
+  nama aksesibel `Lihat detail: <judul>`. Semua tautan dan aksi memiliki target
+  sentuh minimal 44px, focus ring `focus-visible`, dan tidak bergantung pada
+  hover.
 
 ## Pengujian
 
@@ -80,3 +84,7 @@ yang bukan milik permintaan terbaru.
 - `web/tests/notes-components.test.mjs`: SSR semua state, aksesibilitas, label,
   `aria-busy`/`aria-live`/`role=alert`, tautan nyata, layout responsif, dan audit
   source tanpa storage/console/raw fetch.
+- `web/tests/notes-card-navigation.test.mjs`: navigasi judul/detail/buat,
+  nama aksesibel unik, keyboard/focus ring/target sentuh 44px, larangan aksi
+  hover-only, serta struktur grid dan wrapping pada 360x800, 768x1024, dan
+  1280x800.

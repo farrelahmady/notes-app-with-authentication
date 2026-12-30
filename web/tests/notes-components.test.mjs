@@ -336,6 +336,8 @@ test("source halaman catatan mematuhi aturan transport, storage, dan responsif",
     "../components/notes/NotesPageHeader.tsx",
     "../components/notes/NotesSearchForm.tsx",
     "../components/notes/NotesResultsRegion.tsx",
+    "../components/notes/NoteCard.tsx",
+    "../components/notes/NotesGrid.tsx",
     "../components/notes/NotesPageContent.tsx",
     "../components/notes/StatePanel.tsx",
     "../lib/notes/search.ts",
@@ -364,7 +366,23 @@ test("source halaman catatan mematuhi aturan transport, storage, dan responsif",
   assert.match(resultsSource, /md:grid-cols-2/);
   assert.match(resultsSource, /xl:grid-cols-3/);
   assert.match(resultsSource, /min-w-0/);
-  assert.match(resultsSource, /\[overflow-wrap:anywhere\]/);
+
+  const gridSource = await readFile(
+    new URL("../components/notes/NotesGrid.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(gridSource, /grid-cols-1/);
+  assert.match(gridSource, /md:grid-cols-2/);
+  assert.match(gridSource, /xl:grid-cols-3/);
+  assert.match(gridSource, /min-w-0/);
+
+  const cardSource = await readFile(
+    new URL("../components/notes/NoteCard.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(cardSource, /min-w-0/);
+  assert.match(cardSource, /\[overflow-wrap:anywhere\]/);
+  assert.match(cardSource, /min-h-\[44px\]/);
 
   const contentSource = await readFile(
     new URL("../components/notes/NotesPageContent.tsx", import.meta.url),
