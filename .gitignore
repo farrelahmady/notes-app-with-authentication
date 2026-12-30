@@ -1,0 +1,12 @@
+# Runtime context PEO (ephemeral, tidak boleh di-commit)
+.peo/runtime/
+.env
+.env.local
+node_modules/
+.next/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+.pnpm-store/
+.cache/

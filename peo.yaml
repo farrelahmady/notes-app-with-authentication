@@ -1,0 +1,19 @@
+schema_version: 1
+application:
+  name: notes-app-with-authentication
+  version: 0.1.0
+provenance:
+  peo:
+    version: 0.24.5
+  core_standard:
+    version: 1.0.0
+  stack_profiles:
+  - id: go-chi
+    version: 1.0.0
+  - id: postgresql
+    version: 1.0.0
+  - id: nextjs
+    version: 1.0.0
+  templates:
+  - id: go-chi-nextjs
+    version: 1.0.0
