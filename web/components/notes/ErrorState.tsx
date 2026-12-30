@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import { StatePanel } from "./StatePanel.tsx";
 
 export interface ErrorStateProps {
@@ -68,7 +69,10 @@ export function ErrorState({
           </>
         }
       >
-        <p className="min-w-0 break-words text-sm text-red-800">{message}</p>
+        <ErrorMessage
+          message={message}
+          className="min-w-0 break-words text-sm text-red-800 [overflow-wrap:anywhere]"
+        />
       </StatePanel>
     </div>
   );

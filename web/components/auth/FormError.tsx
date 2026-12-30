@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 
 export interface FormErrorProps {
   id?: string;
@@ -8,28 +9,17 @@ export interface FormErrorProps {
 }
 
 /**
- * Ringkasan error form. Hanya merender teks biasa (React meng-escape HTML);
- * role="alert" + aria-live memastikan perubahan error diumumkan pembaca layar.
+ * Alias kompatibel untuk `ErrorMessage` di form auth. Tidak ada implementasi
+ * kedua: seluruh perilaku alert/aria-live/escape berasal dari ErrorMessage.
  */
 export function FormError({ id, message, className, elementRef }: FormErrorProps) {
-  if (message === null || message === undefined || message === "") {
-    return null;
-  }
   return (
-    <div
-      ref={elementRef}
+    <ErrorMessage
       id={id}
-      role="alert"
-      aria-live="assertive"
-      aria-atomic="true"
-      tabIndex={elementRef ? -1 : undefined}
-      className={
-        className ??
-        "w-full break-words rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
-      }
-    >
-      {message}
-    </div>
+      message={message}
+      className={className}
+      elementRef={elementRef}
+    />
   );
 }
 

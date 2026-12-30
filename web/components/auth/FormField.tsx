@@ -1,5 +1,5 @@
-import type { InputHTMLAttributes } from "react";
-import { FormError } from "./FormError.tsx";
+import type { InputHTMLAttributes, Ref } from "react";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 
 export interface FormFieldProps
   extends Omit<
@@ -14,6 +14,7 @@ export interface FormFieldProps
   onChange: (value: string) => void;
   error?: string;
   hint?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -31,6 +32,7 @@ export function FormField({
   hint,
   disabled,
   className,
+  inputRef,
   ...rest
 }: FormFieldProps) {
   const errorId = `${id}-error`;
@@ -48,6 +50,7 @@ export function FormField({
         {label}
       </label>
       <input
+        ref={inputRef}
         id={id}
         name={name}
         type={type}
@@ -66,10 +69,10 @@ export function FormField({
         </p>
       ) : null}
       {error ? (
-        <FormError
+        <ErrorMessage
           id={errorId}
           message={error}
-          className="break-words text-sm text-red-700"
+          className="min-w-0 break-words text-sm text-red-700 [overflow-wrap:anywhere]"
         />
       ) : null}
     </div>

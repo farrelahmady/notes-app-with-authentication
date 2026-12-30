@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   AUTH_MESSAGES,
@@ -11,7 +11,7 @@ import {
 import { sanitizeNextPath } from "../../lib/auth/redirect.ts";
 import { submitRegistration } from "../../lib/auth/register-flow.ts";
 import { createSubmitGuard } from "../../lib/auth/submit-guard.ts";
-import { FormError } from "./FormError.tsx";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import { FormField } from "./FormField.tsx";
 import { SubmitButton } from "./SubmitButton.tsx";
 
@@ -32,8 +32,15 @@ export function RegisterForm({ next }: RegisterFormProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const guardRef = useRef(createSubmitGuard());
+  const emailRef = useRef<HTMLInputElement | null>(null);
 
   const safeNext = sanitizeNextPath(next ?? undefined);
+
+  useEffect(() => {
+    if (fieldErrors.email) {
+      emailRef.current?.focus();
+    }
+  }, [fieldErrors.email]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,7 +90,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">
-      <FormError id="register-form-error" message={formError} />
+      <ErrorMessage id="register-form-error" message={formError} />
       <form
         noValidate
         onSubmit={handleSubmit}
@@ -105,6 +112,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
           onChange={setEmail}
           error={fieldErrors.email}
           disabled={submitting}
+          inputRef={emailRef}
           required
         />
         <FormField

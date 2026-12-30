@@ -292,11 +292,11 @@ test("400 server create dipetakan ke field/form error, input dipertahankan, dan 
       return errorResponse(400, {
         code: "VALIDATION_ERROR",
         message: "Permintaan tidak valid.",
-        details: [
-          { field: "title", code: "required", message: "Wajib diisi." },
-          { field: "content", code: "invalid_value", message: "Tidak valid." },
-          { field: "unknown", code: "ignored", message: "Diabaikan." },
-        ],
+        details: {
+          title: "secret.internal title",
+          content: "secret.internal content",
+          unknown: "secret.internal ignored",
+        },
         requestId: "req-400",
       });
     }
@@ -495,7 +495,7 @@ test("edit memuat data server ke form, 404 menjadi state generik, dan 5xx/jaring
       state: notFoundState,
       listHref: "/notes?q=halo",
     });
-    assert.match(notFoundMarkup, /Catatan tidak ditemukan/);
+    assert.match(notFoundMarkup, /Data tidak ditemukan/);
     assert.doesNotMatch(notFoundMarkup, /<form|Rencana minggu ini|Ubah catatan/);
     assert.doesNotMatch(notFoundMarkup, /secret\.internal|Judul rahasia/i);
   }
@@ -655,7 +655,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
         return errorResponse(400, {
           code: "VALIDATION_ERROR",
           message: "Permintaan tidak valid.",
-          details: [{ field: "title", code: "invalid_value", message: "X" }],
+          details: { title: "secret.internal title" },
         });
       }
       if (putMode === "500") {
@@ -764,7 +764,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
     state: notFoundState,
     listHref: "/notes?q=halo",
   });
-  assert.match(notFoundMarkup, /Catatan tidak ditemukan/);
+  assert.match(notFoundMarkup, /Data tidak ditemukan/);
   assert.doesNotMatch(notFoundMarkup, /<form|Judul rahasia|user-2/i);
 
   // 401 saat update membersihkan data dan memicu redirect login terpusat.
@@ -791,7 +791,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
         return jsonResponse({ data: NOTE });
       }
       return errorResponse(401, {
-        code: "UNAUTHORIZED",
+        code: "UNAUTHENTICATED",
         message: "Authentication required",
       });
     };
@@ -809,7 +809,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
     assert.equal(outcome.kind, "unauthorized");
     assert.equal(
       outcome.loginUrl,
-      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=session",
     );
     const stateUnauthorized = unauthorizedController.getState();
     assert.equal(stateUnauthorized.phase, "unauthorized");
@@ -823,7 +823,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "expired");
+    assert.equal(destination.searchParams.get("reason"), "session");
     assert.equal(destination.searchParams.get("next"), "/notes/42/edit?q=halo");
     assert.equal(
       render(NoteEditorView, {
@@ -858,7 +858,7 @@ test("create 401 mengarahkan login dengan next path aman tanpa data form", async
   try {
     globalThis.fetch = async () =>
       errorResponse(401, {
-        code: "UNAUTHORIZED",
+        code: "UNAUTHENTICATED",
         message: "Authentication required",
       });
     const controller = createController({
@@ -873,7 +873,7 @@ test("create 401 mengarahkan login dengan next path aman tanpa data form", async
     assert.equal(outcome.kind, "unauthorized");
     assert.equal(
       outcome.loginUrl,
-      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=session",
     );
     const state = controller.getState();
     assert.equal(state.phase, "unauthorized");

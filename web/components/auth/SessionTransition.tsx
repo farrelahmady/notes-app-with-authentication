@@ -1,3 +1,5 @@
+import { ERROR_MESSAGES } from "../../lib/errors.ts";
+
 /**
  * State transisi non-data saat 401 terdeteksi. Overlay sengaja tidak menerima
  * atau menampilkan data catatan/pengguna sehingga konten lama langsung
@@ -18,7 +20,7 @@ export function SessionTransition() {
           className="h-6 w-6 shrink-0 animate-spin rounded-full border-2 border-amber-300 border-t-amber-800"
         />
         <p className="min-w-0 break-words text-sm font-medium text-amber-900">
-          Sesi Anda telah berakhir. Mengarahkan ke halaman masuk...
+          {ERROR_MESSAGES.sessionExpired} Mengarahkan ke halaman masuk...
         </p>
       </div>
     </div>

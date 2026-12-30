@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import {
   NOTES_MESSAGES,
   NOTES_SEARCH_COUNTER_THRESHOLD,
@@ -84,13 +85,11 @@ export function NotesSearchForm({
             ) : null}
           </p>
           {validationError ? (
-            <p
+            <ErrorMessage
               id={ERROR_ID}
-              role="alert"
-              className="min-w-0 break-words text-sm text-red-700"
-            >
-              {validationError}
-            </p>
+              message={validationError}
+              className="min-w-0 break-words text-sm text-red-700 [overflow-wrap:anywhere]"
+            />
           ) : null}
         </div>
         <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row">

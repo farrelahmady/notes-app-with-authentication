@@ -165,7 +165,7 @@ test("Server Component /register menolak sesi 401 sebagai unauthenticated dan te
     jsonResponse(
       {
         error: {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-401",
         },

@@ -28,14 +28,14 @@ export function buildCurrentRelativePath(
 }
 
 /**
- * URL login untuk sesi kedaluwarsa: reason=expired dan next selalu melalui
- * sanitasi terpusat sehingga tidak pernah menjadi open redirect.
+ * URL login untuk sesi berakhir pada aksi terproteksi: reason=session dan next
+ * selalu melalui sanitasi terpusat sehingga tidak pernah menjadi open redirect.
  */
 export function buildSessionExpiredUrl(
   currentPath: string | null | undefined,
 ): string {
   const safeNext = sanitizeNextPath(currentPath ?? DEFAULT_PROTECTED_PATH);
-  return buildLoginUrl({ next: safeNext, reason: "expired" });
+  return buildLoginUrl({ next: safeNext, reason: "session" });
 }
 
 export interface SessionExpiryControllerOptions {

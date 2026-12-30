@@ -165,7 +165,7 @@ test("updateNote memanggil PUT /api/v1/notes/{id}, mengirim payload tulis, dan m
   }
 });
 
-test("updateNote menolak id tidak valid sebagai 404 generik tanpa request", async () => {
+test("updateNote menolak id tidak valid sebagai 400 VALIDATION_ERROR tanpa request", async () => {
   let fetches = 0;
   await withFetch(
     async () => {
@@ -178,8 +178,9 @@ test("updateNote menolak id tidak valid sebagai 404 generik tanpa request", asyn
           () => updateNote(id, { title: "Judul", content: "" }),
           (error) => {
             assert.ok(error instanceof ApiError);
-            assert.equal(error.status, 404);
-            assert.equal(error.code, "NOT_FOUND");
+            assert.equal(error.status, 400);
+            assert.equal(error.code, "VALIDATION_ERROR");
+            assert.ok(error.details?.id);
             return true;
           },
         );
@@ -200,7 +201,7 @@ test("createNote/updateNote meneruskan 400/404 dan 401 memicu event session-expi
         errorResponse(400, {
           code: "VALIDATION_ERROR",
           message: "Permintaan tidak valid.",
-          details: [{ field: "title", code: "required", message: "Wajib." }],
+          details: { title: "Wajib." },
           requestId: "req-400",
         }),
       async () => {
@@ -210,9 +211,7 @@ test("createNote/updateNote meneruskan 400/404 dan 401 memicu event session-expi
             assert.ok(error instanceof ApiError);
             assert.equal(error.status, 400);
             assert.equal(error.code, "VALIDATION_ERROR");
-            assert.deepEqual(error.details, [
-              { field: "title", code: "required", message: "Wajib." },
-            ]);
+            assert.deepEqual(error.details, { title: "Wajib." });
             return true;
           },
         );
@@ -242,7 +241,7 @@ test("createNote/updateNote meneruskan 400/404 dan 401 memicu event session-expi
     await withFetch(
       async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-401",
         }),

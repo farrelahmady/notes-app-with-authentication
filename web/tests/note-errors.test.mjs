@@ -13,6 +13,7 @@ import {
   mapNoteError,
 } from "../lib/notes/note-errors.ts";
 import { NOTE_FORM_MESSAGES } from "../lib/notes/note-form-validation.ts";
+import { ERROR_MESSAGES } from "../lib/errors.ts";
 
 function leaksInternal(message) {
   return /secret\.internal|<html|<script|stack trace|SQLSTATE|detail internal/i.test(
@@ -25,23 +26,11 @@ test("mapNoteError 400 validasi memetakan field dikenal tanpa membocorkan detail
     status: 400,
     code: "VALIDATION_ERROR",
     message: "<html>secret.internal stack trace</html>",
-    details: [
-      {
-        field: "title",
-        code: "required",
-        message: "secret.internal title bocor",
-      },
-      {
-        field: "content",
-        code: "invalid_value",
-        message: "secret.internal content bocor",
-      },
-      {
-        field: "user_id",
-        code: "unknown_field",
-        message: "secret.internal field asing",
-      },
-    ],
+    details: {
+      title: "secret.internal title bocor",
+      content: "secret.internal content bocor",
+      user_id: "secret.internal field asing",
+    },
     kind: "api",
   });
   const mapped = mapNoteError(error);
@@ -58,25 +47,58 @@ test("mapNoteError 400 validasi memetakan field dikenal tanpa membocorkan detail
   assert.ok(!JSON.stringify(mapped).includes("secret.internal"));
   assert.ok(!JSON.stringify(mapped).includes("user_id"));
 
-  const unknownField = mapNoteError(
+  const safeDetails = mapNoteError(
     new ApiError({
       status: 400,
       code: "VALIDATION_ERROR",
       message: "raw",
-      details: [{ field: "body", code: "invalid_json", message: "secret" }],
+      details: {
+        title: "Judul wajib diisi.",
+        content: "Isi terlalu panjang.",
+      },
       kind: "api",
     }),
   );
-  assert.equal(unknownField.kind, "validation");
-  assert.deepEqual(unknownField.fieldErrors, {});
-  assert.ok(!JSON.stringify(unknownField).includes("secret"));
+  assert.equal(safeDetails.kind, "validation");
+  assert.equal(safeDetails.fieldErrors.title, "Judul wajib diisi.");
+  assert.equal(safeDetails.fieldErrors.content, "Isi terlalu panjang.");
+
+  const formLevel = mapNoteError(
+    new ApiError({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "raw",
+      details: { body: "Body permintaan harus berupa objek JSON." },
+      kind: "api",
+    }),
+  );
+  assert.equal(formLevel.kind, "validation");
+  assert.equal(
+    formLevel.message,
+    "Body permintaan harus berupa objek JSON.",
+  );
+  assert.deepEqual(formLevel.fieldErrors, {});
+  assert.ok(!JSON.stringify(formLevel).includes("secret"));
+
+  const invalidLink = mapNoteError(
+    new ApiError({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "raw",
+      details: { id: "ID catatan tidak valid." },
+      kind: "api",
+    }),
+  );
+  assert.equal(invalidLink.kind, "validation");
+  assert.equal(invalidLink.message, ERROR_MESSAGES.invalidNoteLink);
+  assert.deepEqual(invalidLink.fieldErrors, {});
 });
 
 test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman", () => {
   const unauthorized = mapNoteError(
     new ApiError({
       status: 401,
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "secret.internal auth",
       kind: "api",
     }),
@@ -86,16 +108,17 @@ test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman",
   assert.equal(unauthorized.status, 401);
   assert.equal(unauthorized.retryable, false);
   assert.equal(unauthorized.message, NOTE_UI_MESSAGES.unauthorized);
+  assert.equal(unauthorized.message, ERROR_MESSAGES.sessionExpired);
   const loginUrl = new URL(unauthorized.loginUrl, "https://app.example");
   assert.equal(loginUrl.pathname, "/login");
-  assert.equal(loginUrl.searchParams.get("reason"), "expired");
+  assert.equal(loginUrl.searchParams.get("reason"), "session");
   assert.equal(loginUrl.searchParams.get("next"), "/notes/42?q=halo");
   assert.ok(!leaksInternal(JSON.stringify(unauthorized)));
 
   const unsafeNext = mapNoteError(
     new ApiError({
       status: 401,
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "Authentication required",
       kind: "api",
     }),
@@ -109,15 +132,12 @@ test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman",
   const defaultLogin = mapNoteError(
     new ApiError({
       status: 401,
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "Authentication required",
       kind: "api",
     }),
   );
-  assert.equal(
-    defaultLogin.loginUrl,
-    "/login?reason=expired",
-  );
+  assert.equal(defaultLogin.loginUrl, "/login?reason=session");
 
   const notFound = mapNoteError(
     new ApiError({
@@ -130,7 +150,7 @@ test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman",
   assert.equal(notFound.kind, "not-found");
   assert.equal(notFound.status, 404);
   assert.equal(notFound.retryable, false);
-  assert.equal(notFound.message, "Catatan tidak ditemukan.");
+  assert.equal(notFound.message, "Data tidak ditemukan.");
   assert.deepEqual(Object.keys(notFound).sort(), [
     "code",
     "kind",
@@ -151,6 +171,16 @@ test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman",
   assert.equal(server.retryable, true);
   assert.equal(server.message, NOTE_UI_MESSAGES.server);
   assert.ok(!leaksInternal(JSON.stringify(server)));
+
+  const nonEnvelope = mapNoteError(
+    apiErrorFromResponse({
+      status: 500,
+      bodyText: "<html>secret.internal stack trace</html>",
+    }),
+  );
+  assert.equal(nonEnvelope.kind, "unknown");
+  assert.equal(nonEnvelope.message, ERROR_MESSAGES.generic);
+  assert.ok(!leaksInternal(JSON.stringify(nonEnvelope)));
 
   const network = mapNoteError(networkApiError());
   assert.equal(network.kind, "network");
@@ -197,6 +227,7 @@ test("pesan validasi form tidak memuat detail internal dan modul error bebas sto
   );
   assert.match(source, /isApiError/);
   assert.match(source, /buildLoginUrl/);
+  assert.match(source, /mapError/);
   assert.doesNotMatch(source, /localStorage|sessionStorage|document\.cookie/);
   assert.doesNotMatch(source, /console\.(log|info|warn|error)/);
   assert.doesNotMatch(source, /\bfetch\s*\(/);

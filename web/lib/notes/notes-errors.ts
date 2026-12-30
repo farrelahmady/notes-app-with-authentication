@@ -1,63 +1,50 @@
-import { isApiError, isUnsafeDisplayMessage } from "../api/errors.ts";
+import { isApiError } from "../api/errors.ts";
+import { mapError } from "../errors.ts";
 import type { NotesUiError } from "./notes-state.ts";
-import { NOTES_MESSAGES } from "./search.ts";
 
 export type NotesErrorMapping =
   | { kind: "unauthorized" }
   | { kind: "ignored" }
   | { kind: "error"; error: NotesUiError };
 
-function safeApiMessage(
-  message: string,
-  status: number,
-  fallback: string,
-): string {
-  const trimmed = message.trim();
-  if (trimmed.length === 0 || isUnsafeDisplayMessage(trimmed)) {
-    return fallback;
-  }
-  if (status >= 500 && /<\/?[a-z!]/i.test(trimmed)) {
-    return fallback;
-  }
-  return trimmed;
-}
-
 /**
- * Memetakan kegagalan permintaan catatan ke state UI yang aman. 401 bukan
- * error generik: pemanggil harus membersihkan state dan membiarkan session
- * guard mengarahkan pengguna ke login. Detail internal tidak pernah diteruskan.
+ * Memetakan kegagalan permintaan catatan ke state UI yang aman melalui modul
+ * pemetaan tunggal. 401 UNAUTHENTICATED bukan error generik: pemanggil harus
+ * membersihkan state dan membiarkan session guard mengarahkan ke login.
+ * Respons non-envelope/status tak dikenal memakai pesan umum tanpa detail
+ * mentah.
  */
 export function mapNotesError(error: unknown): NotesErrorMapping {
   if (!isApiError(error)) {
+    const mapped = mapError(0, "UNKNOWN_ERROR", undefined, "notes");
     return {
       kind: "error",
       error: {
         status: 0,
         code: "UNKNOWN_ERROR",
-        message: NOTES_MESSAGES.loadFailed,
+        message: mapped.message,
         refocusSearch: false,
       },
     };
   }
 
-  if (error.status === 401) {
-    return { kind: "unauthorized" };
-  }
   if (error.code === "ABORTED") {
     return { kind: "ignored" };
   }
 
-  const fallback =
-    error.status === 400
-      ? NOTES_MESSAGES.searchInvalid
-      : NOTES_MESSAGES.loadFailed;
-  return {
-    kind: "error",
-    error: {
-      status: error.status,
-      code: error.code,
-      message: safeApiMessage(error.message, error.status, fallback),
-      refocusSearch: error.status === 400,
-    },
+  const mapped = mapError(error.status, error.code, error.details, "notes");
+  if (mapped.kind === "unauthorized" && mapped.requiresRedirect) {
+    return { kind: "unauthorized" };
+  }
+
+  const uiError: NotesUiError = {
+    status: mapped.status,
+    code: mapped.code,
+    message: mapped.message,
+    refocusSearch: mapped.kind === "validation",
   };
+  if (Object.keys(mapped.fieldErrors).length > 0) {
+    uiError.fieldErrors = mapped.fieldErrors;
+  }
+  return { kind: "error", error: uiError };
 }

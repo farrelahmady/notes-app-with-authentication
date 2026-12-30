@@ -540,7 +540,7 @@ test("AC-04 error non-401: 400, 5xx, dan jaringan menampilkan pesan aman, mengos
       return errorResponse(400, {
         code: "VALIDATION_ERROR",
         message: "Kata kunci tidak valid",
-        details: [{ field: "q" }],
+        details: { q: "Kata kunci tidak valid." },
         requestId: "req-400",
       });
     }
@@ -606,7 +606,11 @@ test("AC-04 error non-401: 400, 5xx, dan jaringan menampilkan pesan aman, mengos
   state = controller.getState();
   assert.equal(state.phase, "error");
   assert.deepEqual(state.notes, []);
-  assert.equal(state.error.message, "Kata kunci tidak valid");
+  assert.equal(
+    state.error.message,
+    "Data yang Anda masukkan belum valid. Periksa kembali isian formulir.",
+  );
+  assert.equal(state.error.fieldErrors?.q, "Kata kunci tidak valid.");
   assert.equal(state.error.refocusSearch, true);
   const error400 = render(NotesResultsRegion, {
     state,
@@ -649,7 +653,7 @@ test("AC-05 401 membersihkan data dan query, mengarahkan ke login, lalu login ul
   globalThis.fetch = async () => {
     if (failWith401) {
       return errorResponse(401, {
-        code: "UNAUTHORIZED",
+        code: "UNAUTHENTICATED",
         message: "Authentication required",
         requestId: "req-401",
       });
@@ -703,7 +707,7 @@ test("AC-05 401 membersihkan data dan query, mengarahkan ke login, lalu login ul
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "expired");
+    assert.equal(destination.searchParams.get("reason"), "session");
     assert.equal(destination.searchParams.get("next"), "/notes");
     assert.equal(
       render(NotesResultsRegion, { state: unauthorizedState }),

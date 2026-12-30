@@ -94,8 +94,8 @@ test("serverApiRequest membaca error envelope dan memetakan timeout/network", as
         jsonResponse(
           {
             error: {
-              code: "UNAUTHORIZED",
-              message: "Authentication required",
+              code: "UNAUTHENTICATED",
+              message: "Sesi tidak valid atau telah berakhir.",
               requestId: "req-401",
             },
           },
@@ -104,7 +104,7 @@ test("serverApiRequest membaca error envelope dan memetakan timeout/network", as
     }),
   );
   assert.equal(unauthorized.status, 401);
-  assert.equal(unauthorized.code, "UNAUTHORIZED");
+  assert.equal(unauthorized.code, "UNAUTHENTICATED");
   assert.equal(unauthorized.requestId, "req-401");
 
   const timeout = await expectApiError(
@@ -193,8 +193,8 @@ test("verifySession mengembalikan hasil tri-state tanpa melempar error mentah", 
       jsonResponse(
         {
           error: {
-            code: "UNAUTHORIZED",
-            message: "Authentication required",
+            code: "UNAUTHENTICATED",
+            message: "Sesi tidak valid atau telah berakhir.",
             requestId: "req-401",
           },
         },

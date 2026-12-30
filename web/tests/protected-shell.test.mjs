@@ -155,7 +155,7 @@ test("protected layout menjalankan verifySession server-side sebelum merender Se
     jsonResponse(
       {
         error: {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-401",
         },

@@ -252,7 +252,8 @@ test("controller 404 generik: data dan error dibersihkan, markup identik tanpa a
     deleteNote: ({ id, signal }) => deleteNote(id, { signal }),
   });
   await invalidController.activateUser(USER.id);
-  assert.equal(invalidController.getState().phase, "not-found");
+  assert.equal(invalidController.getState().phase, "error");
+  assert.equal(invalidController.getState().error?.message, "Tautan catatan tidak valid.");
   assert.equal(invalidIdFetches, 0);
 
   const markupA = render(NoteDetailView, {
@@ -264,7 +265,7 @@ test("controller 404 generik: data dan error dibersihkan, markup identik tanpa a
     listHref: "/notes?q=cari",
   });
   assert.equal(markupA, markupB);
-  assert.match(markupA, /Catatan tidak ditemukan/);
+  assert.match(markupA, /Data tidak ditemukan/);
   assert.match(markupA, /href="\/notes\?q=cari"[^>]*>Kembali ke daftar catatan<\/a>/);
   assert.doesNotMatch(markupA, /Ubah|Hapus|<button|<form/);
   assert.doesNotMatch(markupA, /<time\b|Dibuat|Diperbarui|user_id|pemilik/i);
@@ -278,7 +279,7 @@ test("controller 404 generik: data dan error dibersihkan, markup identik tanpa a
 test("401 halaman detail memicu session-expired dan redirect login dengan path saat ini", async () => {
   globalThis.fetch = async () =>
     errorResponse(401, {
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "Authentication required",
       requestId: "req-401",
     });
@@ -316,12 +317,12 @@ test("401 halaman detail memicu session-expired dan redirect login dengan path s
     assert.equal(state.error?.kind, "unauthorized");
     assert.equal(
       state.error?.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session",
     );
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "expired");
+    assert.equal(destination.searchParams.get("reason"), "session");
     assert.equal(destination.searchParams.get("next"), "/notes/42?q=halo");
     assert.equal(render(NoteDetailView, { state }), "");
   } finally {
@@ -575,7 +576,7 @@ test("delete 404 menjadi state tidak ditemukan generik setelah dialog ditutup; d
     listHref: "/notes?q=halo",
     deleteDialogOpen: false,
   });
-  assert.match(viewAfterNotFound, /Catatan tidak ditemukan/);
+  assert.match(viewAfterNotFound, /Data tidak ditemukan/);
   assert.doesNotMatch(viewAfterNotFound, /Rencana minggu ini|Ubah|Hapus/);
 
   let expired = 0;
@@ -589,7 +590,7 @@ test("delete 404 menjadi state tidak ditemukan generik setelah dialog ditutup; d
       }
       assert.equal(init?.method, "DELETE");
       return errorResponse(401, {
-        code: "UNAUTHORIZED",
+        code: "UNAUTHENTICATED",
         message: "Authentication required",
       });
     };
@@ -605,7 +606,7 @@ test("delete 404 menjadi state tidak ditemukan generik setelah dialog ditutup; d
     assert.equal(unauthorizedOutcome.kind, "unauthorized");
     assert.equal(
       unauthorizedOutcome.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session",
     );
     const unauthorizedState = unauthorizedController.getState();
     assert.equal(unauthorizedState.phase, "unauthorized");
@@ -852,7 +853,13 @@ test("source dialog/controller memuat focus trap, Escape/Batal, restore focus, d
   assert.match(dialogSource, /pending \|\| confirmInFlightRef\.current/);
   assert.match(dialogSource, /handleConfirm/);
   assert.match(dialogSource, /returnFocusRef/);
-  assert.match(dialogSource, /aria-live="assertive"/);
+  assert.match(dialogSource, /ErrorMessage/);
+  const errorMessageSource = await readFile(
+    new URL("../components/ErrorMessage.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(errorMessageSource, /role="alert"/);
+  assert.match(errorMessageSource, /aria-live="assertive"/);
 
   const contentSource = await readFile(
     new URL("../components/notes/NoteDetailPageContent.tsx", import.meta.url),
@@ -996,7 +1003,7 @@ test("link daftar mempertahankan q ke detail/edit dan helper navigasi meng-encod
   const mapped = mapNoteError(
     new ApiError({
       status: 401,
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "Authentication required",
       kind: "api",
     }),
@@ -1005,6 +1012,6 @@ test("link daftar mempertahankan q ke detail/edit dan helper navigasi meng-encod
   assert.equal(mapped.kind, "unauthorized");
   assert.equal(
     mapped.loginUrl,
-    "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
+    "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session",
   );
 });

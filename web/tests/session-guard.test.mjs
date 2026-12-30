@@ -83,7 +83,7 @@ test("verifySession tri-state: authenticated, unauthenticated, unavailable", asy
       jsonResponse(
         {
           error: {
-            code: "UNAUTHORIZED",
+            code: "UNAUTHENTICATED",
             message: "Authentication required",
             requestId: "req-401",
           },
@@ -148,7 +148,7 @@ test("requireSession fail-closed: hanya authenticated yang mengembalikan user", 
   for (const fetchImpl of [
     async () =>
       jsonResponse(
-        { error: { code: "UNAUTHORIZED", message: "Authentication required" } },
+        { error: { code: "UNAUTHENTICATED", message: "Authentication required" } },
         { status: 401 },
       ),
     async () =>

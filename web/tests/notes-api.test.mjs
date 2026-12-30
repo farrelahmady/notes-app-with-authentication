@@ -135,8 +135,8 @@ test("listNotes 401 memicu event session-expired terpusat dan melempar ApiError 
     await withFetch(
       async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
-          message: "Authentication required",
+          code: "UNAUTHENTICATED",
+          message: "Sesi tidak valid atau telah berakhir.",
           requestId: "req-401",
         }),
       async () => {
@@ -145,7 +145,7 @@ test("listNotes 401 memicu event session-expired terpusat dan melempar ApiError 
           (error) => {
             assert.ok(error instanceof ApiError);
             assert.equal(error.status, 401);
-            assert.equal(error.code, "UNAUTHORIZED");
+            assert.equal(error.code, "UNAUTHENTICATED");
             return true;
           },
         );

@@ -4,6 +4,7 @@ export const REGISTER_PATH = "/register";
 
 export const LOGIN_REASONS = [
   "session_required",
+  "session",
   "expired",
   "session_expired",
   "session_unavailable",

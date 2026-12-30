@@ -201,7 +201,7 @@ test("Server Component /login menolak sesi 401 sebagai unauthenticated dan tetap
     jsonResponse(
       {
         error: {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-401",
         },

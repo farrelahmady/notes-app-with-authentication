@@ -140,9 +140,6 @@ export function createNoteDetailController(
       if (requestId !== sequence || requestingUserId !== activeUserId) {
         return;
       }
-      if (controller.signal.aborted) {
-        return;
-      }
       const mapped = mapError(error);
       if (mapped.kind === "not-found") {
         dispatch({ type: "LOAD_NOT_FOUND", requestId });
@@ -155,6 +152,9 @@ export function createNoteDetailController(
           requestId,
           error: mapped,
         });
+        return;
+      }
+      if (controller.signal.aborted) {
         return;
       }
       dispatch({ type: "LOAD_ERROR", requestId, error: mapped });
@@ -241,11 +241,7 @@ export function createNoteDetailController(
       dispatch({ type: "DELETE_SUCCESS" });
       return { kind: "deleted", id: options.noteId };
     } catch (error) {
-      if (
-        requestingUserId !== activeUserId ||
-        controller.signal.aborted ||
-        state.phase !== "detail"
-      ) {
+      if (requestingUserId !== activeUserId || state.phase !== "detail") {
         return { kind: "skipped" };
       }
       const mapped = mapError(error);
@@ -257,6 +253,9 @@ export function createNoteDetailController(
         activeUserId = null;
         dispatch({ type: "DELETE_UNAUTHORIZED", error: mapped });
         return { kind: "unauthorized", loginUrl: mapped.loginUrl };
+      }
+      if (controller.signal.aborted) {
+        return { kind: "skipped" };
       }
       dispatch({ type: "DELETE_ERROR", error: mapped });
       return { kind: "error", error: mapped };

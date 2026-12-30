@@ -87,7 +87,7 @@ test("apiRequest memakai /api/v1 relatif, credentials include, dan membaca amplo
 });
 
 test("apiRequest menormalisasi error 400, 401, 409, dan 5xx ke ApiError terstruktur", async () => {
-  const details = [{ field: "email", code: "invalid_email", message: "Email tidak valid" }];
+  const details = { email: "Format email tidak valid." };
   const badRequest = await expectApiError(
     apiRequest("/auth/login", {
       method: "POST",
@@ -119,14 +119,14 @@ test("apiRequest menormalisasi error 400, 401, 409, dan 5xx ke ApiError terstruk
       fetchImpl: async () =>
         errorResponse(401, {
           code: "INVALID_CREDENTIALS",
-          message: "Email atau kata sandi salah.",
+          message: "Email atau password salah.",
           requestId: "req-401",
         }),
     }),
   );
   assert.equal(unauthorized.status, 401);
   assert.equal(unauthorized.code, "INVALID_CREDENTIALS");
-  assert.equal(unauthorized.message, "Email atau kata sandi salah.");
+  assert.equal(unauthorized.message, "Email atau password salah.");
   assert.equal(unauthorized.requestId, "req-401");
 
   const conflict = await expectApiError(
@@ -184,7 +184,10 @@ test("apiRequest tidak pernah memakai HTML mentah atau stack trace sebagai pesan
     }),
   );
   assert.equal(htmlError.status, 502);
-  assert.equal(htmlError.code, "INTERNAL_ERROR");
+  assert.equal(htmlError.code, "REQUEST_FAILED");
+  assert.equal(htmlError.hasEnvelope, false);
+  assert.equal(htmlError.details, undefined);
+  assert.equal(htmlError.message, "Permintaan tidak dapat diproses. Silakan coba lagi.");
   assert.equal(htmlError.requestId, "req-html");
   assert.ok(!/<[a-z]/i.test(htmlError.message));
   assert.ok(!htmlError.message.includes("boom"));
@@ -202,6 +205,7 @@ test("apiRequest tidak pernah memakai HTML mentah atau stack trace sebagai pesan
     }),
   );
   assert.ok(!unsafeEnvelope.message.includes("<script>"));
+  assert.equal(unsafeEnvelope.details, undefined);
   assert.equal(unsafeEnvelope.requestId, "req-unsafe");
 
   const invalidSuccess = await expectApiError(
@@ -257,10 +261,10 @@ test("mode auth none tidak memicu session-expired, session memicu event, logout 
   });
 
   try {
-    const unauthorized = () =>
+    const unauthorized = (code = "UNAUTHENTICATED") =>
       errorResponse(401, {
-        code: "UNAUTHORIZED",
-        message: "Authentication required",
+        code,
+        message: "Sesi tidak valid atau telah berakhir.",
         requestId: "req-mode",
       });
 
@@ -269,7 +273,7 @@ test("mode auth none tidak memicu session-expired, session memicu event, logout 
         method: "POST",
         body: {},
         authMode: "none",
-        fetchImpl: async () => unauthorized(),
+        fetchImpl: async () => unauthorized("INVALID_CREDENTIALS"),
       }),
     );
     assert.equal(expiredEvents, 0);
@@ -373,8 +377,8 @@ test("logout 401 dianggap sukses dan tidak memicu session-expired", async () => 
     await withGlobalFetch(
       async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
-          message: "Authentication required",
+          code: "UNAUTHENTICATED",
+          message: "Sesi tidak valid atau telah berakhir.",
           requestId: "req-logout",
         }),
       async () => {
@@ -412,8 +416,8 @@ test("checkSession memetakan authenticated, unauthenticated, dan unavailable", a
     await withGlobalFetch(
       async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
-          message: "Authentication required",
+          code: "UNAUTHENTICATED",
+          message: "Sesi tidak valid atau telah berakhir.",
           requestId: "req-session-401",
         }),
       async () => {

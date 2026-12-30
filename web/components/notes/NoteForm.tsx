@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { FormError } from "../auth/FormError.tsx";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import {
   NOTE_FORM_MESSAGES,
   hasNoteFieldErrors,
@@ -166,7 +166,7 @@ export function NoteForm({
       aria-describedby={summaryMessage ? formErrorId : undefined}
       className={`flex w-full min-w-0 flex-col gap-4${className ? ` ${className}` : ""}`}
     >
-      <FormError
+      <ErrorMessage
         id={formErrorId}
         message={summaryMessage}
         elementRef={formErrorRef}
@@ -204,13 +204,11 @@ export function NoteForm({
           }`}
         />
         {effectiveFieldErrors.title ? (
-          <p
+          <ErrorMessage
             id={titleErrorId}
-            role="alert"
-            className="min-w-0 break-words text-sm text-red-700"
-          >
-            {effectiveFieldErrors.title}
-          </p>
+            message={effectiveFieldErrors.title}
+            className="min-w-0 break-words text-sm text-red-700 [overflow-wrap:anywhere]"
+          />
         ) : null}
       </div>
 
@@ -249,13 +247,11 @@ export function NoteForm({
           Isi boleh kosong dan disimpan apa adanya.
         </p>
         {effectiveFieldErrors.content ? (
-          <p
+          <ErrorMessage
             id={contentErrorId}
-            role="alert"
-            className="min-w-0 break-words text-sm text-red-700"
-          >
-            {effectiveFieldErrors.content}
-          </p>
+            message={effectiveFieldErrors.content}
+            className="min-w-0 break-words text-sm text-red-700 [overflow-wrap:anywhere]"
+          />
         ) : null}
       </div>
 

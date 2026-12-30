@@ -75,7 +75,9 @@ export function NotesPageContent() {
           void controller.clearSearch();
           inputRef.current?.focus();
         }}
-        validationError={state.validationError}
+        validationError={
+          state.validationError ?? state.error?.fieldErrors?.q ?? null
+        }
         submitting={state.phase === "loading"}
         disabled={
           state.phase === "guard-check" || state.phase === "unauthorized"

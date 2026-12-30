@@ -150,30 +150,39 @@ export async function apiRequest<T>(
     return success;
   }
 
-  if (response.status === 401) {
-    if (authMode === "logout") {
-      const requestId = requestIdHeader?.trim();
-      return requestId
-        ? { data: null as T, meta: { requestId } }
-        : { data: null as T };
-    }
-    if (authMode === "session") {
-      const handled = notifySessionExpired();
-      if (!handled) {
-        // Fallback bila event bus belum terpasang (mis. halaman di luar
-        // provider): tetap clear-render lewat navigasi penuh non-data.
-        fullNavigate(
-          buildSessionExpiredUrl(currentBrowserRelativePath() || undefined),
-        );
-      }
-    }
+  if (response.status === 401 && authMode === "logout") {
+    const requestId = requestIdHeader?.trim();
+    return requestId
+      ? { data: null as T, meta: { requestId } }
+      : { data: null as T };
   }
 
-  throw apiErrorFromResponse({
+  const apiError = apiErrorFromResponse({
     status: response.status,
     bodyText,
     requestIdHeader,
   });
+
+  // Hanya amplop kanonik 401 UNAUTHENTICATED pada endpoint terproteksi yang
+  // memicu transisi sesi. Respons non-envelope/status lain tetap dipetakan
+  // sebagai error umum tanpa redirect.
+  if (
+    response.status === 401 &&
+    authMode === "session" &&
+    apiError.hasEnvelope &&
+    apiError.code === "UNAUTHENTICATED"
+  ) {
+    const handled = notifySessionExpired();
+    if (!handled) {
+      // Fallback bila event bus belum terpasang (mis. halaman di luar
+      // provider): tetap clear-render lewat navigasi penuh non-data.
+      fullNavigate(
+        buildSessionExpiredUrl(currentBrowserRelativePath() || undefined),
+      );
+    }
+  }
+
+  throw apiError;
 }
 
 export { ApiError };

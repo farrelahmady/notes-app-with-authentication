@@ -155,11 +155,12 @@ test("deleteNote memanggil DELETE /api/v1/notes/{id} dan memvalidasi id respons"
   }
 });
 
-test("getNote/deleteNote menolak id tidak valid sebagai 404 generik tanpa request", async () => {
+test("getNote/deleteNote menolak id tidak valid sebagai 400 VALIDATION_ERROR tanpa request", async () => {
   assert.equal(isValidNoteId("42"), true);
   assert.equal(isValidNoteId("not-a-number"), false);
   assert.equal(isValidNoteId("1/2"), false);
   assert.equal(isValidNoteId(""), false);
+  assert.equal(isValidNoteId("0"), false);
   assert.equal(isValidNoteId(null), false);
 
   let fetches = 0;
@@ -169,25 +170,16 @@ test("getNote/deleteNote menolak id tidak valid sebagai 404 generik tanpa reques
       return jsonResponse({ data: NOTE });
     },
     async () => {
-      for (const id of ["new", "../42", "1/2", "42?x=1", "", "abc"]) {
-        await assert.rejects(
-          () => getNote(id),
-          (error) => {
+      for (const id of ["new", "../42", "1/2", "42?x=1", "", "abc", "0"]) {
+        for (const operation of [() => getNote(id), () => deleteNote(id)]) {
+          await assert.rejects(operation, (error) => {
             assert.ok(error instanceof ApiError);
-            assert.equal(error.status, 404);
-            assert.equal(error.code, "NOT_FOUND");
+            assert.equal(error.status, 400);
+            assert.equal(error.code, "VALIDATION_ERROR");
+            assert.ok(error.details?.id);
             return true;
-          },
-        );
-        await assert.rejects(
-          () => deleteNote(id),
-          (error) => {
-            assert.ok(error instanceof ApiError);
-            assert.equal(error.status, 404);
-            assert.equal(error.code, "NOT_FOUND");
-            return true;
-          },
-        );
+          });
+        }
       }
     },
   );
@@ -225,7 +217,7 @@ test("getNote/deleteNote 404 melempar ApiError 404 dan 401 memicu event session-
     await withFetch(
       async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-401",
         }),

@@ -217,7 +217,7 @@ function assertLoginRedirect(redirects, expectedNext) {
   assert.equal(redirects.length, 1, "harus ada tepat satu redirect login");
   const destination = new URL(redirects[0], "https://app.example");
   assert.equal(destination.pathname, "/login");
-  assert.equal(destination.searchParams.get("reason"), "expired");
+  assert.equal(destination.searchParams.get("reason"), "session");
   assert.equal(destination.searchParams.get("next"), expectedNext);
 }
 
@@ -1012,23 +1012,11 @@ test("AC-06 validasi 400 server create/edit: error field/form aman, input dipert
     return errorResponse(400, {
       code: "VALIDATION_ERROR",
       message: "<html>secret.internal payload tidak valid</html>",
-      details: [
-        {
-          field: "title",
-          code: "required",
-          message: "secret.internal title",
-        },
-        {
-          field: "content",
-          code: "invalid_value",
-          message: "secret.internal content",
-        },
-        {
-          field: "user_id",
-          code: "ignored",
-          message: "secret.internal owner",
-        },
-      ],
+      details: {
+        title: "secret.internal title",
+        content: "secret.internal content",
+        user_id: "secret.internal owner",
+      },
       requestId: "req-400-create",
     });
   };
@@ -1091,13 +1079,9 @@ test("AC-06 validasi 400 server create/edit: error field/form aman, input dipert
       return errorResponse(400, {
         code: "VALIDATION_ERROR",
         message: "Validasi gagal",
-        details: [
-          {
-            field: "content",
-            code: "invalid_value",
-            message: "secret.internal content",
-          },
-        ],
+        details: {
+          content: "secret.internal content",
+        },
       });
     }
     throw new Error(`unexpected request ${url}`);
@@ -1169,7 +1153,7 @@ test("AC-06 validasi 400 server create/edit: error field/form aman, input dipert
 
 test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan login dengan next + q", async () => {
   const unauthorizedError = {
-    code: "UNAUTHORIZED",
+    code: "UNAUTHENTICATED",
     message: "Authentication required",
     requestId: "req-401",
   };
@@ -1196,7 +1180,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(state.error?.kind, "unauthorized");
     assert.equal(
       state.error?.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session",
     );
     assert.equal(render(NoteDetailView, { state }), "");
   }
@@ -1224,7 +1208,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(value.outcome.kind, "unauthorized");
     assert.equal(
       value.outcome.loginUrl,
-      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=session",
     );
     assert.equal(value.state.phase, "unauthorized");
     assert.equal(value.state.note, null);
@@ -1259,7 +1243,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(state.note, null);
     assert.equal(
       state.error?.loginUrl,
-      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=session",
     );
     assert.equal(render(NoteEditorView, { state, listHref: "/notes" }), "");
   }
@@ -1323,7 +1307,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(value.outcome.kind, "unauthorized");
     assert.equal(
       value.outcome.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session",
     );
     assert.equal(value.state.phase, "unauthorized");
     assert.equal(value.state.note, null);
@@ -1334,7 +1318,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
   const unsafe = mapNoteError(
     new ApiError({
       status: 401,
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "Authentication required",
       kind: "api",
     }),
@@ -1380,8 +1364,8 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
       state: detailState,
       listHref: "/notes?q=halo",
     });
-    assert.match(detailMarkup, /Catatan tidak ditemukan/);
-    assert.match(detailMarkup, /Catatan yang Anda cari tidak tersedia\./);
+    assert.match(detailMarkup, /Data tidak ditemukan/);
+    assert.match(detailMarkup, /Data yang Anda cari tidak tersedia\./);
     assert.match(
       detailMarkup,
       /href="\/notes\?q=halo"[^>]*>Kembali ke daftar catatan<\/a>/,
@@ -1412,7 +1396,7 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
       state: editState,
       listHref: "/notes?q=halo",
     });
-    assert.match(editMarkup, /Catatan tidak ditemukan/);
+    assert.match(editMarkup, /Data tidak ditemukan/);
     assert.doesNotMatch(editMarkup, /<form|<button|Ubah catatan|Simpan/);
     assert.doesNotMatch(
       editMarkup,
@@ -1465,7 +1449,7 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
     state: updateState,
     listHref: "/notes?q=halo",
   });
-  assert.match(updateMarkup, /Catatan tidak ditemukan/);
+  assert.match(updateMarkup, /Data tidak ditemukan/);
   assert.doesNotMatch(updateMarkup, /<form|Judul rahasia|secret\.internal/);
 
   // Delete 404 setelah GET sukses.
@@ -1497,10 +1481,10 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
     listHref: "/notes?q=halo",
     deleteDialogOpen: false,
   });
-  assert.match(deleteMarkup, /Catatan tidak ditemukan/);
+  assert.match(deleteMarkup, /Data tidak ditemukan/);
   assert.doesNotMatch(deleteMarkup, /Rencana minggu ini|Baris pertama|Ubah|Hapus/);
 
-  // Id tidak valid menjadi 404 generik tanpa request baru.
+  // Id tidak valid menjadi 400 VALIDATION_ERROR details.id tanpa request baru.
   let fetches = 0;
   globalThis.fetch = async () => {
     fetches += 1;
@@ -1512,17 +1496,18 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
     deleteNote: ({ id, signal }) => deleteNote(id, { signal }),
   });
   await invalidController.activateUser(USER.id);
-  assert.equal(invalidController.getState().phase, "not-found");
+  assert.equal(invalidController.getState().phase, "error");
+  assert.equal(
+    invalidController.getState().error?.message,
+    "Tautan catatan tidak valid.",
+  );
   assert.equal(fetches, 0);
   const invalidMarkup = render(NoteDetailView, {
     state: invalidController.getState(),
     listHref: "/notes?q=halo",
   });
-  assert.equal(
-    invalidMarkup,
-    detailMarkups[0],
-    "id invalid harus memakai state 404 generik yang sama",
-  );
+  assert.match(invalidMarkup, /Tautan catatan tidak valid\./);
+  assert.doesNotMatch(invalidMarkup, /Rencana minggu ini|Baris pertama/);
 });
 
 test("AC-09 error 5xx/jaringan: pesan aman, tanpa retry otomatis, retry manual, input tetap, dan error delete di dialog", async () => {
@@ -2059,7 +2044,7 @@ test("AC-11 aksesibilitas dasar: label, error ARIA, live region, dialog modal, d
   }
 
   const notFound = render(NoteNotFoundState, { backHref: "/notes?q=halo" });
-  assert.match(notFound, /Catatan tidak ditemukan/);
+  assert.match(notFound, /Data tidak ditemukan/);
   assert.doesNotMatch(notFound, /<button|<form|role="alert"/);
   assert.match(
     notFound,
@@ -2163,10 +2148,15 @@ test("AC-11 aksesibilitas dasar: label, error ARIA, live region, dialog modal, d
     new URL("../components/auth/FormError.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(formErrorSource, /role="alert"/);
-  assert.match(formErrorSource, /aria-live="assertive"/);
-  assert.match(formErrorSource, /aria-atomic="true"/);
-  assert.match(formErrorSource, /tabIndex=\{elementRef \? -1 : undefined\}/);
+  assert.match(formErrorSource, /ErrorMessage/);
+  const errorMessageSource = await readFile(
+    new URL("../components/ErrorMessage.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(errorMessageSource, /role="alert"/);
+  assert.match(errorMessageSource, /aria-live="assertive"/);
+  assert.match(errorMessageSource, /aria-atomic="true"/);
+  assert.match(errorMessageSource, /tabIndex=\{elementRef \? -1 : undefined\}/);
 });
 
 test("AC-12 tidak ada token/sesi/isi catatan di localStorage/sessionStorage dan API hanya lewat API client", async () => {

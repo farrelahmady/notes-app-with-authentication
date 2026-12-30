@@ -8,6 +8,7 @@ import {
   validateLoginFields,
 } from "../lib/auth/form-validation.ts";
 import { mapLoginError, submitLogin } from "../lib/auth/login-flow.ts";
+import { ERROR_MESSAGES } from "../lib/errors.ts";
 import { subscribeSessionExpired } from "../lib/auth/session-events.ts";
 
 registerTsxLoader();
@@ -114,10 +115,10 @@ test("login 400 dipetakan ke pesan validasi dengan credentials include", async (
       return errorResponse(400, {
         code: "VALIDATION_ERROR",
         message: "Permintaan tidak valid.",
-        details: [
-          { field: "email", code: "invalid_email", message: "Email tidak valid" },
-          { field: "password", code: "min_length", message: "Terlalu pendek" },
-        ],
+        details: {
+          email: "Format email tidak valid.",
+          password: "Kata sandi minimal 8 karakter.",
+        },
         requestId: "req-400",
       });
     },
@@ -205,27 +206,36 @@ test("login 401 selalu satu pesan generik tanpa membedakan penyebab dan tanpa se
 
 test("login 5xx, network error, dan error tak dikenal menjadi pesan umum", async () => {
   const scenarios = [
-    async () =>
-      errorResponse(500, {
-        code: "INTERNAL_ERROR",
-        message: "Terjadi kesalahan pada server.",
-        requestId: "req-500",
-      }),
-    async () => {
-      throw new TypeError("fetch failed");
+    {
+      expected: ERROR_MESSAGES.server,
+      handler: async () =>
+        errorResponse(500, {
+          code: "INTERNAL_ERROR",
+          message: "Terjadi kesalahan pada server.",
+          requestId: "req-500",
+        }),
     },
-    async () => {
-      throw new Error("<html><body>stack trace internal</body></html>");
+    {
+      expected: ERROR_MESSAGES.network,
+      handler: async () => {
+        throw new TypeError("fetch failed");
+      },
+    },
+    {
+      expected: ERROR_MESSAGES.network,
+      handler: async () => {
+        throw new Error("<html><body>stack trace internal</body></html>");
+      },
     },
   ];
 
-  for (const handler of scenarios) {
+  for (const scenario of scenarios) {
     let navigated = null;
     let calls = 0;
     const result = await withFetch(
       async () => {
         calls += 1;
-        return handler();
+        return scenario.handler();
       },
       () =>
         submitLogin({
@@ -240,7 +250,7 @@ test("login 5xx, network error, dan error tak dikenal menjadi pesan umum", async
     assert.equal(calls, 1);
     assert.equal(navigated, null);
     assert.equal(result.kind, "submit-error");
-    assert.equal(result.formError, AUTH_MESSAGES.loginFailed);
+    assert.equal(result.formError, scenario.expected);
     assert.deepEqual(result.fieldErrors, {});
     assert.ok(!result.formError.toLowerCase().includes("berhasil"));
     assert.ok(!result.formError.includes("<html>"));
@@ -248,7 +258,11 @@ test("login 5xx, network error, dan error tak dikenal menjadi pesan umum", async
 
   assert.equal(
     mapLoginError({ status: 500, name: "ApiError" }).formError,
-    AUTH_MESSAGES.loginFailed,
+    ERROR_MESSAGES.generic,
+  );
+  assert.equal(
+    mapLoginError(new Error("<html>internal</html>")).formError,
+    ERROR_MESSAGES.generic,
   );
 });
 

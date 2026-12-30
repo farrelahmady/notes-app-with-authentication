@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ERROR_MESSAGES } from "../../lib/errors.ts";
 import { StatePanel } from "./StatePanel.tsx";
 
 export interface NoteNotFoundStateProps {
@@ -23,7 +24,7 @@ export function NoteNotFoundState({
   return (
     <div className={`w-full min-w-0${className ? ` ${className}` : ""}`}>
       <StatePanel
-        title="Catatan tidak ditemukan"
+        title="Data tidak ditemukan"
         headingId={headingId}
         actions={
           <Link href={backHref} className={BACK_LINK_CLASS}>
@@ -31,8 +32,8 @@ export function NoteNotFoundState({
           </Link>
         }
       >
-        <p className="min-w-0 break-words text-sm text-slate-700">
-          Catatan yang Anda cari tidak tersedia.
+        <p className="min-w-0 break-words text-sm text-slate-700 [overflow-wrap:anywhere]">
+          {ERROR_MESSAGES.notFoundDescription}
         </p>
       </StatePanel>
     </div>

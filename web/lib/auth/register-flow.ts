@@ -1,9 +1,9 @@
 import { register as registerAccount } from "../api/auth.ts";
 import { checkSession } from "../api/auth.ts";
 import { isApiError } from "../api/errors.ts";
+import { mapError } from "../errors.ts";
 import type { SessionCheckResult } from "../api/types.ts";
 import {
-  AUTH_MESSAGES,
   hasFieldErrors,
   validateRegisterFields,
   type AuthFieldErrors,
@@ -16,49 +16,26 @@ export interface RegisterErrorMapping {
   formError: string;
 }
 
-function hasValidationField(details: unknown, field: "email" | "password"): boolean {
-  if (!Array.isArray(details)) {
-    return false;
-  }
-  return details.some(
-    (detail) =>
-      typeof detail === "object" &&
-      detail !== null &&
-      "field" in detail &&
-      (detail as { field?: unknown }).field === field,
-  );
-}
-
 /**
- * Memetakan error register ke pesan UI yang aman: 400 validasi, 409 email
- * sudah terdaftar, 5xx/network pesan umum. Pesan server mentah/HTML tidak
- * pernah ditampilkan karena teks ditentukan di sisi klien.
+ * Memetakan error register ke pesan UI yang aman melalui modul pemetaan
+ * tunggal: 400 validasi field/form, 409 email sudah terdaftar dengan field
+ * email ditandai, 5xx/network/non-envelope pesan umum. Pesan server mentah/HTML
+ * tidak pernah ditampilkan karena teks ditentukan di sisi klien.
  */
 export function mapRegisterError(error: unknown): RegisterErrorMapping {
-  if (isApiError(error)) {
-    if (error.status === 400) {
-      const fieldErrors: AuthFieldErrors = {};
-      if (hasValidationField(error.details, "email")) {
-        fieldErrors.email = AUTH_MESSAGES.emailInvalid;
-      }
-      if (hasValidationField(error.details, "password")) {
-        fieldErrors.password = AUTH_MESSAGES.passwordTooShort;
-      }
-      return {
-        fieldErrors,
-        formError: AUTH_MESSAGES.validationSummary,
-      };
-    }
-    if (error.status === 409) {
-      return {
-        fieldErrors: { email: AUTH_MESSAGES.emailTaken },
-        formError: AUTH_MESSAGES.emailTaken,
-      };
-    }
+  const mapped = isApiError(error)
+    ? mapError(error.status, error.code, error.details, "register")
+    : mapError(0, "UNKNOWN_ERROR", undefined, "register");
+  const fieldErrors: AuthFieldErrors = {};
+  if (mapped.fieldErrors.email) {
+    fieldErrors.email = mapped.fieldErrors.email;
+  }
+  if (mapped.fieldErrors.password) {
+    fieldErrors.password = mapped.fieldErrors.password;
   }
   return {
-    fieldErrors: {},
-    formError: AUTH_MESSAGES.registrationFailed,
+    fieldErrors,
+    formError: mapped.message,
   };
 }
 

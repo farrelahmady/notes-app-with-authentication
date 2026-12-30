@@ -107,7 +107,7 @@ test("guard placeholder dan transisi sesi berakhir non-data serta aksesibel", as
   assert.match(transition, /aria-busy="true"/);
   assert.match(
     transition,
-    /Sesi Anda telah berakhir\. Mengarahkan ke halaman masuk\.\.\./,
+    /Sesi tidak valid atau telah berakhir\. Silakan masuk kembali\. Mengarahkan ke halaman masuk\.\.\./,
   );
   assert.doesNotMatch(transition, /<h1|<form|<input|judul|isi catatan/i);
 
@@ -120,8 +120,8 @@ test("guard placeholder dan transisi sesi berakhir non-data serta aksesibel", as
 
 test("state 404 generik memakai heading, deskripsi, dan CTA persis tanpa data catatan", () => {
   const markup = render(NoteNotFoundState, { backHref: "/notes?q=cari" });
-  assert.match(markup, />Catatan tidak ditemukan<\/h2>/);
-  assert.match(markup, /Catatan yang Anda cari tidak tersedia\./);
+  assert.match(markup, />Data tidak ditemukan<\/h2>/);
+  assert.match(markup, /Data yang Anda cari tidak tersedia\./);
   assert.match(
     markup,
     /href="\/notes\?q=cari"[^>]*>Kembali ke daftar catatan<\/a>/,
@@ -155,7 +155,7 @@ test("navigasi penuh memakai location.replace dan fallback assign tanpa menyimpa
   assert.deepEqual(assignCalls, ["/login"]);
 });
 
-test("401 API mode session tanpa listener tetap memicu full navigation ke /login?reason=expired", async () => {
+test("401 API mode session tanpa listener tetap memicu full navigation ke /login?reason=session", async () => {
   const navigations = [];
   globalThis.window = {
     location: {
@@ -187,7 +187,7 @@ test("401 API mode session tanpa listener tetap memicu full navigation ke /login
   assert.equal(navigations.length, 1);
   const destination = new URL(navigations[0], "https://app.example");
   assert.equal(destination.pathname, "/login");
-  assert.equal(destination.searchParams.get("reason"), "expired");
+  assert.equal(destination.searchParams.get("reason"), "session");
   assert.equal(destination.searchParams.get("next"), "/notes/42?q=halo");
   assert.ok(!navigations[0].includes("session="));
 });
@@ -269,6 +269,6 @@ test("guard 401 memakai endpoint auth/me, cache no-store, cookie diteruskan, dan
     new URL(buildSessionExpiredUrl("/notes/42"), "https://app.example").searchParams.get(
       "reason",
     ),
-    "expired",
+    "session",
   );
 });

@@ -220,7 +220,7 @@ test("AC-12 integrasi login redirect aman dan penolakan open redirect lintas lap
   process.env.API_INTERNAL_URL = "http://api.internal:8080";
   globalThis.fetch = async () =>
     errorResponse(401, {
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "Authentication required",
       requestId: "req-401",
     });
@@ -292,7 +292,7 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
       expectedReason: "expired",
       fetchImpl: async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-401",
         }),
@@ -447,7 +447,7 @@ test("AC-12 integrasi logout sukses/401/gagal dan notice login", async () => {
     const unauthorized = await withFetch(
       async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-logout-401",
         }),
@@ -523,7 +523,7 @@ test("AC-12 integrasi sesi kedaluwarsa dari 401 API sampai notice login dan logi
         authMode: "session",
         fetchImpl: async () =>
           errorResponse(401, {
-            code: "UNAUTHORIZED",
+            code: "UNAUTHENTICATED",
             message: "Authentication required",
             requestId: "req-expired-1",
           }),
@@ -533,7 +533,7 @@ test("AC-12 integrasi sesi kedaluwarsa dari 401 API sampai notice login dan logi
         authMode: "session",
         fetchImpl: async () =>
           errorResponse(401, {
-            code: "UNAUTHORIZED",
+            code: "UNAUTHENTICATED",
             message: "Authentication required",
             requestId: "req-expired-2",
           }),
@@ -553,7 +553,7 @@ test("AC-12 integrasi sesi kedaluwarsa dari 401 API sampai notice login dan logi
   const expiredUrl = new URL(redirects[0], "https://app.example");
   assert.equal(expiredUrl.origin, "https://app.example");
   assert.equal(expiredUrl.pathname, "/login");
-  assert.equal(expiredUrl.searchParams.get("reason"), "expired");
+  assert.equal(expiredUrl.searchParams.get("reason"), "session");
   assert.equal(expiredUrl.searchParams.get("next"), "/notes/42?tab=all");
 
   delete globalThis.__authTestRequestHeaders;
@@ -568,7 +568,7 @@ test("AC-12 integrasi sesi kedaluwarsa dari 401 API sampai notice login dan logi
       }),
     }),
   );
-  assert.match(loginMarkup, /Sesi Anda telah berakhir/);
+  assert.match(loginMarkup, /Sesi tidak valid atau telah berakhir\. Silakan masuk kembali\./);
   assert.match(loginMarkup, /role="alert"/);
   assert.match(loginMarkup, /<form[^>]*novalidate/i);
 
@@ -727,7 +727,7 @@ test("AC-12 submit ganda terintegrasi dengan alur login dan registrasi hanya men
       return jsonResponse({ data: { id: "u-2", email: "b@example.com" } }, { status: 201 });
     }
     return errorResponse(401, {
-      code: "UNAUTHORIZED",
+      code: "UNAUTHENTICATED",
       message: "Authentication required",
       requestId: "req-session",
     });

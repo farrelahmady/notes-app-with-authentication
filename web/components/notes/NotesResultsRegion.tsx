@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { NotesState } from "../../lib/notes/notes-state.ts";
 import { NOTES_MESSAGES } from "../../lib/notes/search.ts";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import { NotesGrid } from "./NotesGrid.tsx";
 import { StatePanel } from "./StatePanel.tsx";
 
@@ -153,9 +154,17 @@ export function NotesResultsRegion({
             </>
           }
         >
-          <p className="min-w-0 break-words text-sm text-red-800">
-            {state.error?.message ?? NOTES_MESSAGES.loadFailed}
-          </p>
+          <ErrorMessage
+            message={state.error?.message ?? NOTES_MESSAGES.loadFailed}
+            className="min-w-0 break-words text-sm text-red-800 [overflow-wrap:anywhere]"
+          />
+          {state.error?.fieldErrors ? (
+            <ErrorMessage
+              fieldErrors={state.error.fieldErrors}
+              fieldLabels={{ q: "Kata kunci" }}
+              className="mt-2 min-w-0 break-words text-sm text-red-800 [overflow-wrap:anywhere]"
+            />
+          ) : null}
         </StatePanel>
       ) : null}
     </section>

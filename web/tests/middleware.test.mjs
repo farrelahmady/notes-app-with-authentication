@@ -74,7 +74,7 @@ test("middleware meneruskan cookie request ke endpoint status sesi dan redirect 
     return jsonResponse(
       {
         error: {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-401",
         },
@@ -194,7 +194,7 @@ test("middleware tidak menahan path non-terproteksi dan menyaring path tidak ama
   globalThis.fetch = async () => {
     fetchCalls += 1;
     return jsonResponse(
-      { error: { code: "UNAUTHORIZED", message: "Authentication required" } },
+      { error: { code: "UNAUTHENTICATED", message: "Authentication required" } },
       { status: 401 },
     );
   };

@@ -232,8 +232,8 @@ test("error non-401 menampilkan pesan aman, mengosongkan daftar lama, dan retry 
         throw new ApiError({
           status: 400,
           code: "VALIDATION_ERROR",
-          message: "Kata kunci tidak valid",
-          details: [{ field: "q" }],
+          message: "Input tidak valid.",
+          details: { q: "Kata kunci tidak valid." },
           kind: "api",
         });
       }
@@ -255,7 +255,7 @@ test("error non-401 menampilkan pesan aman, mengosongkan daftar lama, dan retry 
   assert.equal(state.phase, "error");
   assert.equal(state.notes.length, 0);
   assert.equal(state.error?.status, 500);
-  assert.equal(state.error?.message, "Gagal memuat catatan. Silakan coba lagi.");
+  assert.equal(state.error?.message, "Terjadi kesalahan pada server. Silakan coba lagi.");
   assert.doesNotMatch(state.error?.message ?? "", /<html>|secret\.internal|bocor/);
   assert.equal(state.error?.refocusSearch, false);
   assert.equal(state.activeQuery, "halo");
@@ -274,7 +274,8 @@ test("error non-401 menampilkan pesan aman, mengosongkan daftar lama, dan retry 
   state = controller.getState();
   assert.equal(state.phase, "error");
   assert.equal(state.notes.length, 0);
-  assert.equal(state.error?.message, "Kata kunci tidak valid");
+  assert.equal(state.error?.message, "Data yang Anda masukkan belum valid. Periksa kembali isian formulir.");
+  assert.equal(state.error?.fieldErrors?.q, "Kata kunci tidak valid.");
   assert.equal(state.error?.refocusSearch, true);
   assert.equal(state.error?.details, undefined);
 
@@ -291,7 +292,7 @@ test("pemetaan error: 401 unauthorized, ABORTED diabaikan, error asing menjadi p
     mapNotesError(
       new ApiError({
         status: 401,
-        code: "UNAUTHORIZED",
+        code: "UNAUTHENTICATED",
         message: "Authentication required",
         kind: "api",
       }),
@@ -314,7 +315,7 @@ test("pemetaan error: 401 unauthorized, ABORTED diabaikan, error asing menjadi p
     error: {
       status: 0,
       code: "UNKNOWN_ERROR",
-      message: "Gagal memuat catatan. Silakan coba lagi.",
+      message: "Permintaan tidak dapat diproses. Silakan coba lagi.",
       refocusSearch: false,
     },
   });
@@ -398,8 +399,8 @@ test("401 membersihkan state tanpa error generik, memicu session-expired, dan lo
   globalThis.fetch = async () => {
     if (failWith401) {
       return errorResponse(401, {
-        code: "UNAUTHORIZED",
-        message: "Authentication required",
+        code: "UNAUTHENTICATED",
+        message: "Sesi tidak valid atau telah berakhir.",
         requestId: "req-401",
       });
     }
@@ -442,7 +443,7 @@ test("401 membersihkan state tanpa error generik, memicu session-expired, dan lo
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "expired");
+    assert.equal(destination.searchParams.get("reason"), "session");
     assert.equal(destination.searchParams.get("next"), "/notes?q=lama");
 
     // Setelah kembali terautentikasi, halaman memuat ulang data pengguna aktif.

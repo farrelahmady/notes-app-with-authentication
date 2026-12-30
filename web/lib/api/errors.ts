@@ -1,4 +1,13 @@
+import {
+  ERROR_CODES,
+  ERROR_MESSAGES,
+  isUnsafeDisplayMessage,
+  mapError,
+  parseErrorEnvelope,
+} from "../errors.ts";
 import type { ApiErrorBody, ApiErrorEnvelope, ApiSuccess } from "./types.ts";
+
+export { isUnsafeDisplayMessage, parseErrorEnvelope };
 
 export type ApiErrorKind = "api" | "network" | "upstream";
 
@@ -6,17 +15,23 @@ export interface ApiErrorInit {
   status: number;
   code: string;
   message: string;
-  details?: unknown;
+  details?: Record<string, string>;
   requestId?: string;
   kind: ApiErrorKind;
+  /**
+   * true hanya bila error berasal dari amplop error ketat yang valid. Respons
+   * non-envelope selalu false dan tidak pernah menyimpan body mentah.
+   */
+  hasEnvelope?: boolean;
 }
 
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
-  readonly details?: unknown;
+  readonly details?: Record<string, string>;
   readonly requestId?: string;
   readonly kind: ApiErrorKind;
+  readonly hasEnvelope: boolean;
 
   constructor(init: ApiErrorInit) {
     super(init.message);
@@ -26,17 +41,21 @@ export class ApiError extends Error {
     this.details = init.details;
     this.requestId = init.requestId;
     this.kind = init.kind;
+    this.hasEnvelope =
+      init.hasEnvelope ??
+      [
+        ERROR_CODES.validation,
+        ERROR_CODES.unauthenticated,
+        ERROR_CODES.invalidCredentials,
+        ERROR_CODES.notFound,
+        ERROR_CODES.emailAlreadyExists,
+        ERROR_CODES.internal,
+      ].includes(init.code as (typeof ERROR_CODES)[keyof typeof ERROR_CODES]);
   }
 }
 
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
-}
-
-const UNSAFE_CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -47,64 +66,38 @@ function nonEmptyString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/**
- * Pesan dari server hanya dipakai jika berbentuk teks UI biasa. HTML mentah,
- * stack trace, dan control character selalu diganti pesan generik.
- */
-export function isUnsafeDisplayMessage(message: string): boolean {
-  if (message.length === 0 || message.length > 500) {
-    return true;
-  }
-  if (UNSAFE_CONTROL_CHARACTERS.test(message)) {
-    return true;
-  }
-  if (/<\/?[a-z!][^>]*>/i.test(message)) {
-    return true;
-  }
-  if (/(?:^|\n)\s*at\s+\S+/.test(message)) {
-    return true;
-  }
-  if (/\b(?:[A-Z][A-Za-z0-9]*Error|Error):/.test(message)) {
-    return true;
-  }
-  return false;
-}
-
 export function fallbackErrorForStatus(status: number): {
   code: string;
   message: string;
 } {
   switch (status) {
     case 400:
-      return { code: "VALIDATION_ERROR", message: "Permintaan tidak valid." };
+      return {
+        code: ERROR_CODES.validation,
+        message: ERROR_MESSAGES.validation,
+      };
     case 401:
-      return { code: "UNAUTHENTICATED", message: "Autentikasi diperlukan." };
-    case 403:
-      return { code: "FORBIDDEN", message: "Akses ditolak." };
+      return {
+        code: ERROR_CODES.unauthenticated,
+        message: ERROR_MESSAGES.sessionExpired,
+      };
     case 404:
-      return { code: "NOT_FOUND", message: "Data tidak ditemukan." };
-    case 405:
-      return { code: "METHOD_NOT_ALLOWED", message: "Metode tidak diizinkan." };
+      return { code: ERROR_CODES.notFound, message: ERROR_MESSAGES.notFound };
     case 409:
       return {
-        code: "EMAIL_ALREADY_EXISTS",
-        message: "Email sudah terdaftar.",
-      };
-    case 429:
-      return {
-        code: "RATE_LIMITED",
-        message: "Terlalu banyak permintaan. Silakan coba lagi.",
+        code: ERROR_CODES.emailAlreadyExists,
+        message: ERROR_MESSAGES.emailAlreadyExists,
       };
     default:
       if (status >= 500) {
         return {
-          code: "INTERNAL_ERROR",
-          message: "Terjadi kesalahan pada server. Silakan coba lagi.",
+          code: "REQUEST_FAILED",
+          message: ERROR_MESSAGES.generic,
         };
       }
       return {
         code: "REQUEST_FAILED",
-        message: "Permintaan tidak dapat diproses. Silakan coba lagi.",
+        message: ERROR_MESSAGES.generic,
       };
   }
 }
@@ -121,13 +114,23 @@ export function safeJsonParse(text: string): unknown {
 }
 
 export function parseSuccessEnvelope<T>(payload: unknown): ApiSuccess<T> | null {
-  if (!isRecord(payload) || !Object.prototype.hasOwnProperty.call(payload, "data")) {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    Array.isArray(payload) ||
+    !Object.prototype.hasOwnProperty.call(payload, "data")
+  ) {
     return null;
   }
-
-  const result: ApiSuccess<T> = { data: payload.data as T };
-  if (isRecord(payload.meta)) {
-    const requestId = nonEmptyString(payload.meta.requestId);
+  const record = payload as Record<string, unknown>;
+  const result: ApiSuccess<T> = { data: record.data as T };
+  if (
+    typeof record.meta === "object" &&
+    record.meta !== null &&
+    !Array.isArray(record.meta)
+  ) {
+    const meta = record.meta as Record<string, unknown>;
+    const requestId = nonEmptyString(meta.requestId);
     if (requestId) {
       result.meta = { requestId };
     }
@@ -135,27 +138,17 @@ export function parseSuccessEnvelope<T>(payload: unknown): ApiSuccess<T> | null 
   return result;
 }
 
-export function parseErrorEnvelope(payload: unknown): ApiErrorEnvelope | null {
-  if (!isRecord(payload) || !isRecord(payload.error)) {
-    return null;
+function copyDetails(
+  details: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!details) {
+    return undefined;
   }
-  const error = payload.error;
-  if (typeof error.code !== "string" || typeof error.message !== "string") {
-    return null;
+  const copy: Record<string, string> = {};
+  for (const [key, value] of Object.entries(details)) {
+    copy[key] = value;
   }
-
-  const body: ApiErrorBody = {
-    code: error.code,
-    message: error.message,
-  };
-  if (error.details !== undefined) {
-    body.details = error.details;
-  }
-  const requestId = nonEmptyString(error.requestId);
-  if (requestId) {
-    body.requestId = requestId;
-  }
-  return { error: body };
+  return copy;
 }
 
 export function apiErrorFromResponse(params: {
@@ -166,40 +159,47 @@ export function apiErrorFromResponse(params: {
   const { status, bodyText } = params;
   const headerRequestId = nonEmptyString(params.requestIdHeader ?? undefined);
   const parsed = safeJsonParse(bodyText);
-  const envelope =
-    parsed !== undefined ? parseErrorEnvelope(parsed) : null;
-  const fallback = fallbackErrorForStatus(status);
+  const envelope = parsed !== undefined ? parseErrorEnvelope(parsed) : null;
 
-  if (envelope) {
-    const code = nonEmptyString(envelope.error.code) ?? fallback.code;
-    const rawMessage = envelope.error.message.trim();
-    const message = isUnsafeDisplayMessage(rawMessage)
-      ? fallback.message
-      : rawMessage;
-    const requestId = nonEmptyString(envelope.error.requestId) ?? headerRequestId;
+  if (!envelope) {
+    // Non-envelope (HTML/teks/JSON rusak/status tanpa amplop) tidak pernah
+    // disimpan mentah: hanya kode netral + pesan umum yang dibawa ke UI.
     const init: ApiErrorInit = {
       status,
-      code,
-      message,
-      kind: "api",
+      code: "REQUEST_FAILED",
+      message: ERROR_MESSAGES.generic,
+      kind: status >= 500 ? "upstream" : "api",
+      hasEnvelope: false,
     };
-    if (envelope.error.details !== undefined) {
-      init.details = envelope.error.details;
-    }
-    if (requestId) {
-      init.requestId = requestId;
+    if (headerRequestId) {
+      init.requestId = headerRequestId;
     }
     return new ApiError(init);
   }
 
+  const error = envelope.error;
+  const code = error.code;
+  const rawMessage = error.message.trim();
+  const mapped = mapError(status, code, undefined, "generic");
+  const message = isUnsafeDisplayMessage(rawMessage)
+    ? mapped.message
+    : rawMessage;
+  const requestId = error.requestId ?? headerRequestId;
   const init: ApiErrorInit = {
     status,
-    code: fallback.code,
-    message: fallback.message,
-    kind: status >= 500 ? "upstream" : "api",
+    code,
+    message,
+    kind: "api",
+    hasEnvelope: true,
   };
-  if (headerRequestId) {
-    init.requestId = headerRequestId;
+  if (status === 400 && code === ERROR_CODES.validation) {
+    const details = copyDetails(error.details);
+    if (details !== undefined) {
+      init.details = details;
+    }
+  }
+  if (requestId) {
+    init.requestId = requestId;
   }
   return new ApiError(init);
 }
@@ -212,8 +212,9 @@ export function invalidResponseError(
   const init: ApiErrorInit = {
     status: safeStatus,
     code: "INVALID_RESPONSE",
-    message: "Respons server tidak valid. Silakan coba lagi.",
+    message: ERROR_MESSAGES.invalidResponse,
     kind: "upstream",
+    hasEnvelope: false,
   };
   const requestId = nonEmptyString(requestIdHeader ?? undefined);
   if (requestId) {
@@ -228,6 +229,7 @@ export function timeoutApiError(): ApiError {
     code: "TIMEOUT",
     message: "Permintaan melebihi batas waktu. Silakan coba lagi.",
     kind: "network",
+    hasEnvelope: false,
   });
 }
 
@@ -235,8 +237,9 @@ export function networkApiError(): ApiError {
   return new ApiError({
     status: 0,
     code: "NETWORK_ERROR",
-    message: "Tidak dapat terhubung ke server. Periksa koneksi Anda.",
+    message: ERROR_MESSAGES.network,
     kind: "network",
+    hasEnvelope: false,
   });
 }
 
@@ -246,6 +249,7 @@ export function abortedApiError(): ApiError {
     code: "ABORTED",
     message: "Permintaan dibatalkan.",
     kind: "network",
+    hasEnvelope: false,
   });
 }
 
@@ -255,5 +259,8 @@ export function invalidPathApiError(): ApiError {
     code: "INVALID_PATH",
     message: "Path API tidak valid.",
     kind: "api",
+    hasEnvelope: false,
   });
 }
+
+export type { ApiErrorBody, ApiErrorEnvelope };

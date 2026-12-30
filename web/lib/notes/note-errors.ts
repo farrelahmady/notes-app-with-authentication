@@ -1,23 +1,25 @@
 import { isApiError } from "../api/errors.ts";
 import { buildLoginUrl } from "../auth/redirect.ts";
+import {
+  ERROR_FIELD_FALLBACKS,
+  ERROR_MESSAGES,
+  mapError,
+} from "../errors.ts";
 import type { NoteFieldErrors } from "./note-form-validation.ts";
 
 export const NOTE_UI_MESSAGES = {
-  loadFailed: "Gagal memuat catatan. Silakan coba lagi.",
-  saveFailed: "Gagal menyimpan catatan. Silakan coba lagi.",
-  deleteFailed: "Gagal menghapus catatan. Silakan coba lagi.",
-  validation: "Data catatan belum valid. Periksa kembali isian formulir.",
-  validationTitle:
-    "Judul tidak valid. Pastikan judul tidak kosong dan bukan karakter terlarang.",
-  validationContent:
-    "Isi catatan tidak valid. Pastikan isi berupa teks tanpa karakter NUL.",
-  unauthorized: "Sesi Anda telah berakhir. Silakan masuk kembali.",
-  notFound: "Catatan tidak ditemukan.",
-  notFoundDescription: "Catatan yang Anda cari tidak tersedia.",
-  server: "Terjadi kesalahan pada server. Silakan coba lagi.",
-  network:
-    "Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.",
-  unknown: "Permintaan tidak dapat diproses. Silakan coba lagi.",
+  loadFailed: ERROR_MESSAGES.generic,
+  saveFailed: ERROR_MESSAGES.generic,
+  deleteFailed: ERROR_MESSAGES.generic,
+  validation: ERROR_MESSAGES.validation,
+  validationTitle: ERROR_FIELD_FALLBACKS.title,
+  validationContent: ERROR_FIELD_FALLBACKS.content,
+  unauthorized: ERROR_MESSAGES.sessionExpired,
+  notFound: ERROR_MESSAGES.notFound,
+  notFoundDescription: ERROR_MESSAGES.notFoundDescription,
+  server: ERROR_MESSAGES.server,
+  network: ERROR_MESSAGES.network,
+  unknown: ERROR_MESSAGES.generic,
 } as const;
 
 interface NoteErrorBase {
@@ -79,43 +81,43 @@ export interface MapNoteErrorOptions {
   next?: string | null;
 }
 
-function validationFieldErrors(details: unknown): NoteFieldErrors {
-  const fieldErrors: NoteFieldErrors = {};
-  if (!Array.isArray(details)) {
-    return fieldErrors;
+function toNoteFieldErrors(
+  fieldErrors: Record<string, string>,
+): NoteFieldErrors {
+  const result: NoteFieldErrors = {};
+  if (fieldErrors.title) {
+    result.title = fieldErrors.title;
   }
-  for (const detail of details) {
-    if (typeof detail !== "object" || detail === null) {
-      continue;
-    }
-    const field = (detail as { field?: unknown }).field;
-    if (field === "title" && !fieldErrors.title) {
-      fieldErrors.title = NOTE_UI_MESSAGES.validationTitle;
-    } else if (field === "content" && !fieldErrors.content) {
-      fieldErrors.content = NOTE_UI_MESSAGES.validationContent;
-    }
+  if (fieldErrors.content) {
+    result.content = fieldErrors.content;
   }
-  return fieldErrors;
+  return result;
 }
 
 /**
- * Memetakan error operasi catatan ke bentuk UI yang aman. Pesan, stack trace,
- * detail internal, dan field asing dari server tidak pernah diteruskan: setiap
- * kategori memakai pesan tetap dan hanya nama field yang dikenal (title,
- * content) yang dipetakan ke error field. 401 menyertakan URL login dengan
- * `next` tersanitasi dan reason session_expired.
+ * Memetakan error operasi catatan ke bentuk UI yang aman melalui satu modul
+ * pemetaan (`lib/errors.ts`). Pesan/stack/detail mentah server tidak pernah
+ * diteruskan; field yang dikenal dipetakan sebagai field error, sedangkan
+ * detail form-level (`body`, `contentType`, `id`) menjadi pesan form. 401
+ * menyertakan URL login dengan reason=session dan next tersanitasi.
  */
 export function mapNoteError(
   error: unknown,
   options: MapNoteErrorOptions = {},
 ): MappedNoteError {
   if (!isApiError(error)) {
-    if (error instanceof TypeError) {
+    const mapped = mapError(
+      0,
+      error instanceof TypeError ? "NETWORK_ERROR" : "UNKNOWN_ERROR",
+      undefined,
+      "note-editor",
+    );
+    if (mapped.kind === "network") {
       return {
         kind: "network",
         status: 0,
-        code: "NETWORK_ERROR",
-        message: NOTE_UI_MESSAGES.network,
+        code: mapped.code,
+        message: mapped.message,
         retryable: true,
       };
     }
@@ -123,71 +125,78 @@ export function mapNoteError(
       kind: "unknown",
       status: 0,
       code: "UNKNOWN_ERROR",
-      message: NOTE_UI_MESSAGES.unknown,
+      message: mapped.message,
       retryable: true,
     };
   }
 
-  if (error.status === 401) {
+  const mapped = mapError(
+    error.status,
+    error.code,
+    error.details,
+    "note-editor",
+  );
+
+  if (mapped.kind === "unauthorized" && mapped.requiresRedirect) {
     return {
       kind: "unauthorized",
       status: 401,
-      code: error.code,
-      message: NOTE_UI_MESSAGES.unauthorized,
+      code: mapped.code,
+      message: mapped.message,
       loginUrl: buildLoginUrl({
-        reason: "expired",
+        reason: "session",
         next: options.next,
       }),
       retryable: false,
     };
   }
 
-  if (error.status === 404) {
+  if (mapped.kind === "not-found") {
     return {
       kind: "not-found",
       status: 404,
-      code: error.code,
-      message: NOTE_UI_MESSAGES.notFound,
+      code: mapped.code,
+      message: mapped.message,
       retryable: false,
     };
   }
 
-  if (error.status === 400) {
+  if (mapped.kind === "validation") {
     return {
       kind: "validation",
       status: 400,
-      code: error.code,
-      message: NOTE_UI_MESSAGES.validation,
-      fieldErrors: validationFieldErrors(error.details),
+      code: mapped.code,
+      message: mapped.message,
+      fieldErrors: toNoteFieldErrors(mapped.fieldErrors),
       retryable: false,
     };
   }
 
-  if (error.kind === "network" || error.status === 0) {
+  if (mapped.kind === "network") {
     return {
       kind: "network",
       status: 0,
-      code: error.code,
-      message: NOTE_UI_MESSAGES.network,
+      code: mapped.code,
+      message: mapped.message,
       retryable: true,
     };
   }
 
-  if (error.status >= 500) {
+  if (mapped.kind === "server") {
     return {
       kind: "server",
-      status: error.status,
-      code: error.code,
-      message: NOTE_UI_MESSAGES.server,
+      status: mapped.status,
+      code: mapped.code,
+      message: mapped.message,
       retryable: true,
     };
   }
 
   return {
     kind: "unknown",
-    status: error.status,
-    code: error.code,
-    message: NOTE_UI_MESSAGES.unknown,
+    status: mapped.status,
+    code: mapped.code,
+    message: mapped.message,
     retryable: true,
   };
 }

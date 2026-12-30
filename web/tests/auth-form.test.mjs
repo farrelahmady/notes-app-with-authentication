@@ -8,6 +8,7 @@ import {
   validateRegisterFields,
 } from "../lib/auth/form-validation.ts";
 import { mapRegisterError, submitRegistration } from "../lib/auth/register-flow.ts";
+import { ERROR_MESSAGES } from "../lib/errors.ts";
 import { createSubmitGuard } from "../lib/auth/submit-guard.ts";
 
 function jsonResponse(body, options = {}) {
@@ -93,10 +94,10 @@ test("registrasi 400 dipetakan ke pesan validasi tanpa redirect", async () => {
       return errorResponse(400, {
         code: "VALIDATION_ERROR",
         message: "Permintaan tidak valid.",
-        details: [
-          { field: "email", code: "invalid_email", message: "Email tidak valid" },
-          { field: "password", code: "min_length", message: "Terlalu pendek" },
-        ],
+        details: {
+          email: "Format email tidak valid.",
+          password: "Kata sandi minimal 8 karakter.",
+        },
         requestId: "req-400",
       });
     },
@@ -203,7 +204,7 @@ test("registrasi 2xx dengan sesi belum valid redirect ke /login notice registere
   for (const sessionResponse of [
     () =>
       errorResponse(401, {
-        code: "UNAUTHORIZED",
+        code: "UNAUTHENTICATED",
         message: "Authentication required",
         requestId: "req-session-401",
       }),
@@ -269,7 +270,7 @@ test("next tidak aman diabaikan dan fallback ke /notes setelah registrasi sukses
           );
         }
         return errorResponse(401, {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-session",
         });
@@ -295,24 +296,30 @@ test("next tidak aman diabaikan dan fallback ke /notes setelah registrasi sukses
 
 test("registrasi 5xx dan kegagalan jaringan menjadi pesan umum tanpa klaim sukses", async () => {
   const scenarios = [
-    async () =>
-      errorResponse(500, {
-        code: "INTERNAL_ERROR",
-        message: "Terjadi kesalahan pada server.",
-        requestId: "req-500",
-      }),
-    async () => {
-      throw new TypeError("fetch failed");
+    {
+      expected: ERROR_MESSAGES.server,
+      handler: async () =>
+        errorResponse(500, {
+          code: "INTERNAL_ERROR",
+          message: "Terjadi kesalahan pada server.",
+          requestId: "req-500",
+        }),
+    },
+    {
+      expected: ERROR_MESSAGES.network,
+      handler: async () => {
+        throw new TypeError("fetch failed");
+      },
     },
   ];
 
-  for (const handler of scenarios) {
+  for (const scenario of scenarios) {
     let calls = 0;
     let navigated = null;
     const result = await withFetch(
       async () => {
         calls += 1;
-        return handler();
+        return scenario.handler();
       },
       () =>
         submitRegistration({
@@ -326,7 +333,7 @@ test("registrasi 5xx dan kegagalan jaringan menjadi pesan umum tanpa klaim sukse
 
     assert.equal(calls, 1, "5xx/network tidak boleh memicu cek sesi");
     assert.equal(result.kind, "submit-error");
-    assert.equal(result.formError, AUTH_MESSAGES.registrationFailed);
+    assert.equal(result.formError, scenario.expected);
     assert.deepEqual(result.fieldErrors, {});
     assert.equal(navigated, null);
     assert.ok(!result.formError.toLowerCase().includes("berhasil"));

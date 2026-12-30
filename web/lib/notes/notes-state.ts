@@ -14,6 +14,7 @@ export interface NotesUiError {
   status: number;
   code: string;
   message: string;
+  fieldErrors?: Record<string, string>;
   refocusSearch: boolean;
 }
 

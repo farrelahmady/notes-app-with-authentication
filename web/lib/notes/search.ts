@@ -1,3 +1,5 @@
+import { ERROR_MESSAGES } from "../errors.ts";
+
 export const NOTES_SEARCH_MAX_LENGTH = 100;
 export const NOTES_SEARCH_COUNTER_THRESHOLD = 80;
 
@@ -5,8 +7,8 @@ export const NOTES_MESSAGES = {
   guardChecking: "Memeriksa sesi...",
   loadingNotes: "Memuat catatan...",
   loadingSearch: "Mencari catatan...",
-  loadFailed: "Gagal memuat catatan. Silakan coba lagi.",
-  searchInvalid: "Permintaan pencarian tidak valid. Periksa kata kunci Anda.",
+  loadFailed: ERROR_MESSAGES.generic,
+  searchInvalid: ERROR_MESSAGES.validation,
   searchTooLong: `Kata kunci pencarian maksimal ${NOTES_SEARCH_MAX_LENGTH} karakter.`,
   emptyTitle: "Belum ada catatan",
   emptyDescription:

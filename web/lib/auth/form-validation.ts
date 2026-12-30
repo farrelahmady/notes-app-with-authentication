@@ -1,17 +1,18 @@
+import { ERROR_FIELD_FALLBACKS, ERROR_MESSAGES } from "../errors.ts";
+
 export const MIN_PASSWORD_LENGTH = 8;
 export const EMAIL_MAX_LENGTH = 254;
 
 export const AUTH_MESSAGES = {
   emailRequired: "Email wajib diisi.",
-  emailInvalid: "Format email tidak valid.",
+  emailInvalid: ERROR_FIELD_FALLBACKS.email,
   passwordRequired: "Kata sandi wajib diisi.",
-  passwordTooShort: `Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`,
-  validationSummary:
-    "Data yang Anda masukkan belum valid. Periksa kembali isian formulir.",
-  emailTaken: "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
-  registrationFailed: "Pendaftaran gagal. Silakan coba lagi.",
-  invalidCredentials: "Email atau kata sandi salah. Silakan coba lagi.",
-  loginFailed: "Gagal masuk. Silakan coba lagi.",
+  passwordTooShort: ERROR_FIELD_FALLBACKS.password,
+  validationSummary: ERROR_MESSAGES.validation,
+  emailTaken: ERROR_MESSAGES.emailAlreadyExists,
+  registrationFailed: ERROR_MESSAGES.generic,
+  invalidCredentials: ERROR_MESSAGES.invalidCredentials,
+  loginFailed: ERROR_MESSAGES.generic,
   logoutFailed: "Gagal keluar. Silakan coba lagi.",
 } as const;
 

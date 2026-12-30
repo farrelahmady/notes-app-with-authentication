@@ -11,7 +11,7 @@ import {
 import { submitLogin } from "../../lib/auth/login-flow.ts";
 import { sanitizeNextPath } from "../../lib/auth/redirect.ts";
 import { createSubmitGuard } from "../../lib/auth/submit-guard.ts";
-import { FormError } from "./FormError.tsx";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import { FormField } from "./FormField.tsx";
 import { SubmitButton } from "./SubmitButton.tsx";
 
@@ -83,7 +83,7 @@ export function LoginForm({ next }: LoginFormProps) {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">
-      <FormError id="login-form-error" message={formError} />
+      <ErrorMessage id="login-form-error" message={formError} />
       <form
         noValidate
         onSubmit={handleSubmit}

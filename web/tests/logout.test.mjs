@@ -133,7 +133,7 @@ test("logout 401 tetap dianggap sesi berakhir: state dibersihkan dan redirect ta
     const result = await withFetch(
       async () =>
         errorResponse(401, {
-          code: "UNAUTHORIZED",
+          code: "UNAUTHENTICATED",
           message: "Authentication required",
           requestId: "req-logout-401",
         }),

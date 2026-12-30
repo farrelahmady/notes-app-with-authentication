@@ -1,13 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { ERROR_MESSAGES } from "../../lib/errors.ts";
 import { fullNavigate } from "../../lib/auth/browser-navigation.ts";
 import {
-  LOGOUT_ERROR_MESSAGE,
   submitLogout,
 } from "../../lib/auth/logout-flow.ts";
 import { createSubmitGuard } from "../../lib/auth/submit-guard.ts";
-import { FormError } from "./FormError.tsx";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import { useSession } from "./SessionProvider.tsx";
 
 export interface LogoutButtonProps {
@@ -48,7 +48,7 @@ export function LogoutButton({ className }: LogoutButtonProps) {
           unmountingAfterSuccess = true;
         }
       } catch {
-        setError(LOGOUT_ERROR_MESSAGE);
+        setError(ERROR_MESSAGES.generic);
       } finally {
         if (!unmountingAfterSuccess) {
           setLoading(false);
@@ -71,10 +71,10 @@ export function LogoutButton({ className }: LogoutButtonProps) {
       >
         {loading ? "Keluar…" : "Keluar"}
       </button>
-      <FormError
+      <ErrorMessage
         id="logout-error"
         message={error}
-        className="w-full break-words rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 sm:max-w-xs"
+        className="w-full min-w-0 break-words rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 sm:max-w-xs [overflow-wrap:anywhere]"
       />
     </div>
   );

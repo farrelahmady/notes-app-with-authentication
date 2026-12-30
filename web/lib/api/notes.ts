@@ -18,7 +18,15 @@ export const NOTES_OPERATIONS = {
 export const NOTE_ID_PATTERN = /^[0-9]+$/;
 
 export function isValidNoteId(value: unknown): value is string {
-  return typeof value === "string" && NOTE_ID_PATTERN.test(value);
+  if (typeof value !== "string" || !NOTE_ID_PATTERN.test(value)) {
+    return false;
+  }
+  try {
+    const parsed = BigInt(value);
+    return parsed > 0n && parsed <= 9223372036854775807n;
+  } catch {
+    return false;
+  }
 }
 
 function notePath(
@@ -26,14 +34,16 @@ function notePath(
   noteId: string,
 ): string {
   if (!isValidNoteId(noteId)) {
-    // Kontrak OpenAPI mendefinisikan id selain ^[0-9]+$ sebagai 404 NOT_FOUND
-    // yang identik. Tolak sebelum transport agar path traversal/karakter
-    // kontrol tidak pernah sampai ke API.
+    // Kontrak OpenAPI memetakan ID selain bilangan bulat positif valid ke
+    // 400 VALIDATION_ERROR details.id. Tolak sebelum transport agar path
+    // traversal/karakter kontrol tidak pernah sampai ke API.
     throw new ApiError({
-      status: 404,
-      code: "NOT_FOUND",
-      message: "Note not found",
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "Input tidak valid.",
+      details: { id: "ID catatan tidak valid." },
       kind: "api",
+      hasEnvelope: true,
     });
   }
   return operation.path.replace("{id}", encodeURIComponent(noteId));

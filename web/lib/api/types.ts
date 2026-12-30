@@ -10,7 +10,7 @@ export interface ApiSuccess<T> {
 export interface ApiErrorBody {
   code: string;
   message: string;
-  details?: unknown;
+  details?: Record<string, string>;
   requestId?: string;
 }
 

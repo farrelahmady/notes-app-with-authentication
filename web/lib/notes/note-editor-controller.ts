@@ -197,9 +197,6 @@ export function createNoteEditorController(
       ) {
         return;
       }
-      if (controller.signal.aborted) {
-        return;
-      }
       const mapped = mapError(error);
       if (mapped.kind === "not-found") {
         dispatch({ type: "LOAD_NOT_FOUND", requestId });
@@ -212,6 +209,9 @@ export function createNoteEditorController(
           requestId,
           error: mapped,
         });
+        return;
+      }
+      if (controller.signal.aborted) {
         return;
       }
       dispatch({ type: "LOAD_ERROR", requestId, error: mapped });
@@ -325,10 +325,22 @@ export function createNoteEditorController(
         ? { kind: "created", note }
         : { kind: "updated", note };
     } catch (error) {
-      if (requestingEpoch !== sessionEpoch || controller.signal.aborted) {
+      if (requestingEpoch !== sessionEpoch) {
         return { kind: "skipped" };
       }
       const mapped = mapError(error);
+      if (mapped.kind === "unauthorized") {
+        activeUserId = null;
+        dispatch({ type: "SUBMIT_UNAUTHORIZED", error: mapped });
+        return {
+          kind: "unauthorized",
+          loginUrl: mapped.loginUrl,
+          error: mapped,
+        };
+      }
+      if (controller.signal.aborted) {
+        return { kind: "skipped" };
+      }
       if (mapped.kind === "validation") {
         dispatch({
           type: "SUBMIT_VALIDATION",
@@ -344,15 +356,6 @@ export function createNoteEditorController(
       if (mapped.kind === "not-found") {
         dispatch({ type: "SUBMIT_NOT_FOUND" });
         return { kind: "not-found" };
-      }
-      if (mapped.kind === "unauthorized") {
-        activeUserId = null;
-        dispatch({ type: "SUBMIT_UNAUTHORIZED", error: mapped });
-        return {
-          kind: "unauthorized",
-          loginUrl: mapped.loginUrl,
-          error: mapped,
-        };
       }
       dispatch({
         type: "SUBMIT_ERROR",

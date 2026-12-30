@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
+import { ErrorMessage } from "../ErrorMessage.tsx";
 import {
   DIALOG_FOCUSABLE_SELECTOR,
   resolveDialogKeyAction,
@@ -183,15 +184,11 @@ export function ConfirmDeleteDialog({
         </div>
 
         {error ? (
-          <div
+          <ErrorMessage
             id={errorId}
-            role="alert"
-            aria-live="assertive"
-            aria-atomic="true"
-            className="min-w-0 break-words rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
-          >
-            {error}
-          </div>
+            message={error}
+            className="min-w-0 break-words rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 [overflow-wrap:anywhere]"
+          />
         ) : null}
 
         {pending ? (
