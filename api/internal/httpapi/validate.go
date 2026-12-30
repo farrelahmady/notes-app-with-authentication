@@ -101,6 +101,12 @@ const (
 	maxEmailLocalLength = 64
 )
 
+// IsValidEmail reports whether value is a syntactically valid ASCII email
+// address within the 254-byte limit.
+func IsValidEmail(value string) bool {
+	return isValidEmail(value)
+}
+
 // isValidEmail performs a minimal email shape check: a single @, a non-empty
 // dot-atom local part, and a dotted domain made of valid labels, within
 // reasonable length bounds. It accepts ASCII only and requires no surrounding
