@@ -49,7 +49,10 @@ func NewRouterWithConfig(users auth.UserRepository, cfg config.SessionConfig, no
 		r.Get("/api/v1/auth/session", authHandler.Session)
 		r.Post("/api/v1/auth/logout", authHandler.Logout)
 		r.Get("/api/v1/notes", notesHandler.List)
+		r.Post("/api/v1/notes", notesHandler.Create)
 		r.Get("/api/v1/notes/{id}", notesHandler.Get)
+		r.Put("/api/v1/notes/{id}", notesHandler.Update)
+		r.Delete("/api/v1/notes/{id}", notesHandler.Delete)
 	})
 
 	return r

@@ -202,6 +202,43 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "500":
           $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: createNote
+      summary: Create a note for the authenticated user
+      description: >-
+        Protected endpoint. Requires the HttpOnly session cookie issued by
+        login. Accepts exactly one JSON object with title and content. Title is
+        required, trimmed, and must be non-empty after trimming; content is
+        required and may be empty but is not trimmed. NUL characters are
+        rejected. Unknown fields (including id and user_id) are ignored and
+        cannot override server-generated identity or ownership, which always
+        come from the session. Returns 201 with the persisted Note.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteWriteRequest'
+      responses:
+        "201":
+          description: >-
+            Note created (201) for the session user with server-generated id
+            and meta.requestId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResponse'
+        "400":
+          $ref: '#/components/responses/NoteValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
   /notes/{id}:
     get:
       operationId: getNote
@@ -233,6 +270,89 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NoteNotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      operationId: updateNote
+      summary: Replace one of the authenticated user's notes
+      description: >-
+        Protected endpoint. Full replacement of title and content for a note
+        owned by the session user. Payload validation follows the same rules as
+        create and runs before lookup or mutation. Ownership and id cannot be
+        changed by the payload; unknown fields (including id and user_id) are
+        ignored. A missing note, another user's note, or an invalid path id all
+        return the identical 404 NOT_FOUND response and modify nothing.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Note identifier encoded as a decimal string.
+          schema:
+            type: string
+            pattern: '^[0-9]+$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteWriteRequest'
+      responses:
+        "200":
+          description: >-
+            Note replaced (200). Preserves id, user_id, and created_at, updates
+            title/content/updated_at, and includes meta.requestId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResponse'
+        "400":
+          $ref: '#/components/responses/NoteValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NoteNotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteNote
+      summary: Delete one of the authenticated user's notes
+      description: >-
+        Protected endpoint. Deletes the note identified by both the path id and
+        the session user id and returns 200 with data.id only. A missing note,
+        another user's note, or an invalid path id all return the identical 404
+        NOT_FOUND response and delete nothing. After deletion, GET, PUT, and
+        DELETE for the same id return 404.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Note identifier encoded as a decimal string.
+          schema:
+            type: string
+            pattern: '^[0-9]+$'
+      responses:
+        "200":
+          description: >-
+            Note deleted (200) with data containing only the deleted id and
+            meta.requestId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteDeleteResponse'
         "401":
           $ref: '#/components/responses/Unauthorized'
         "404":
@@ -285,7 +405,8 @@ components:
           type: string
           description: >-
             Stable validation detail code (for example required, invalid_email,
-            min_length, max_length, invalid_json, invalid_type, unknown_field).
+            min_length, max_length, invalid_json, invalid_type, invalid_value,
+            unknown_field).
         message:
           type: string
           description: Human-readable validation failure message.
@@ -445,6 +566,26 @@ components:
           type: string
           format: date-time
           description: Last update timestamp in RFC3339 UTC.
+    NoteWriteRequest:
+      type: object
+      description: >-
+        Note write payload. The body must be exactly one JSON object. Unknown
+        properties such as id and user_id are ignored; identity and ownership
+        always come from the session. NUL characters (U+0000) are rejected
+        with 400 VALIDATION_ERROR.
+      required: [title, content]
+      additionalProperties: true
+      properties:
+        title:
+          type: string
+          description: >-
+            Required title. Surrounding whitespace is trimmed before storage
+            and the trimmed title must be non-empty.
+        content:
+          type: string
+          description: >-
+            Required content. May be an empty string and is stored verbatim
+            without trimming.
     NoteResponse:
       type: object
       required: [data, meta]
@@ -452,6 +593,23 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/Note'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    NoteDeleteData:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Identifier of the deleted note encoded as a decimal string.
+    NoteDeleteResponse:
+      type: object
+      required: [data, meta]
+      additionalProperties: false
+      properties:
+        data:
+          $ref: '#/components/schemas/NoteDeleteData'
         meta:
           $ref: '#/components/schemas/ResponseMeta'
     NoteListResponse:
@@ -475,6 +633,20 @@ components:
         JSON, wrong field types, unknown fields, missing required fields, and
         invalid email or password bounds. The details array lists validation
         errors per field without echoing input values.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NoteValidationError:
+      description: >-
+        Note payload validation failed (400 VALIDATION_ERROR). Covers malformed
+        JSON, trailing data, non-object bodies, missing or null title/content,
+        wrong field types, title blank after trimming, and NUL characters. The
+        details array lists field/code/message entries without echoing input
+        values. Invalid payloads never create or modify notes.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'

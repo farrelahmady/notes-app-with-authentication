@@ -31,7 +31,13 @@ type noteResponse struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-// Handler exposes the protected note read endpoints.
+// deleteResponse is the minimal payload returned by DELETE: the deleted note's
+// identifier only.
+type deleteResponse struct {
+	ID string `json:"id"`
+}
+
+// Handler exposes the protected note endpoints.
 type Handler struct {
 	store Store
 }
@@ -102,6 +108,112 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.WriteSuccess(w, r, http.StatusOK, toNoteResponse(record))
+}
+
+// Create handles POST /api/v1/notes. It decodes and validates the payload after
+// confirming the session principal, takes the owner exclusively from the
+// session, and returns the persisted note as 201.
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		return
+	}
+
+	input, decodeErr := decodeNoteRequest(r)
+	if decodeErr != nil {
+		httpapi.WriteError(w, r, decodeErr)
+		return
+	}
+	if h == nil || h.store == nil {
+		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		return
+	}
+
+	record, err := h.store.Create(r.Context(), principal.UserID, input.Title, input.Content)
+	if err != nil {
+		httpapi.WriteError(w, r, httpapi.Internal(err))
+		return
+	}
+	httpapi.WriteSuccess(w, r, http.StatusCreated, toNoteResponse(record))
+}
+
+// Update handles PUT /api/v1/notes/{id}. The payload is validated before any
+// lookup or mutation, the owner comes exclusively from the session, and a
+// missing note, another user's note, or an invalid id all map to the same
+// opaque 404 NOT_FOUND response.
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		return
+	}
+
+	input, decodeErr := decodeNoteRequest(r)
+	if decodeErr != nil {
+		httpapi.WriteError(w, r, decodeErr)
+		return
+	}
+
+	noteID, ok := parseNoteID(chi.URLParam(r, "id"))
+	if !ok {
+		httpapi.WriteError(w, r, noteNotFoundError())
+		return
+	}
+	if h == nil || h.store == nil {
+		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		return
+	}
+
+	record, err := h.store.Update(r.Context(), principal.UserID, noteID, input.Title, input.Content)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			httpapi.WriteError(w, r, noteNotFoundError())
+			return
+		}
+		httpapi.WriteError(w, r, httpapi.Internal(err))
+		return
+	}
+	httpapi.WriteSuccess(w, r, http.StatusOK, toNoteResponse(record))
+}
+
+// Delete handles DELETE /api/v1/notes/{id}. Ownership is enforced by the
+// session-scoped delete, and a missing note, another user's note, or an
+// invalid id all map to the same opaque 404 NOT_FOUND response. Success
+// returns the deleted note id only.
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		return
+	}
+
+	noteID, ok := parseNoteID(chi.URLParam(r, "id"))
+	if !ok {
+		httpapi.WriteError(w, r, noteNotFoundError())
+		return
+	}
+	if h == nil || h.store == nil {
+		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		return
+	}
+
+	deletedID, err := h.store.Delete(r.Context(), principal.UserID, noteID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			httpapi.WriteError(w, r, noteNotFoundError())
+			return
+		}
+		httpapi.WriteError(w, r, httpapi.Internal(err))
+		return
+	}
+	httpapi.WriteSuccess(w, r, http.StatusOK, deleteResponse{ID: strconv.FormatInt(deletedID, 10)})
 }
 
 func noteNotFoundError() *httpapi.APIError {
