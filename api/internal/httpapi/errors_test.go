@@ -47,7 +47,7 @@ func TestWriteErrorContract(t *testing.T) {
 			name:       "validation",
 			apiErr:     Validation(details),
 			status:     http.StatusBadRequest,
-			code:       "validation_error",
+			code:       "VALIDATION_ERROR",
 			message:    "Validation failed.",
 			hasDetails: true,
 		},
@@ -69,14 +69,14 @@ func TestWriteErrorContract(t *testing.T) {
 			name:    "email conflict",
 			apiErr:  EmailConflict(),
 			status:  http.StatusConflict,
-			code:    "conflict",
+			code:    "EMAIL_ALREADY_EXISTS",
 			message: "Email is already registered.",
 		},
 		{
 			name:    "internal",
 			apiErr:  Internal(errors.New("database password leaked")),
 			status:  http.StatusInternalServerError,
-			code:    "internal_error",
+			code:    "INTERNAL_ERROR",
 			message: "Internal server error.",
 		},
 		{
@@ -205,7 +205,7 @@ func TestWriteErrorUnknownErrorIsSanitizedInternal(t *testing.T) {
 		}
 	}
 	decoded := decodeEnvelope(t, rec.Body.Bytes())
-	if decoded.Error["code"] != "internal_error" || decoded.Error["message"] != "Internal server error." {
+	if decoded.Error["code"] != "INTERNAL_ERROR" || decoded.Error["message"] != "Internal server error." {
 		t.Fatalf("unexpected 500 envelope: %#v", decoded.Error)
 	}
 }

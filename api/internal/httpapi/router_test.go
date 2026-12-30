@@ -47,7 +47,7 @@ func TestRouterJSONFallbacks(t *testing.T) {
 			method:  http.MethodGet,
 			path:    "/panic",
 			status:  http.StatusInternalServerError,
-			code:    "internal_error",
+			code:    "INTERNAL_ERROR",
 			message: "Internal server error.",
 		},
 	}

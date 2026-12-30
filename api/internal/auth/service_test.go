@@ -1,0 +1,117 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"peo.local/app/internal/auth/password"
+	"peo.local/app/internal/httpapi"
+	"peo.local/app/internal/store"
+)
+
+type fakeUserRepository struct {
+	calls     int
+	email     string
+	hash      string
+	createErr error
+}
+
+func (f *fakeUserRepository) CreateUser(ctx context.Context, email, passwordHash string) (store.User, error) {
+	f.calls++
+	f.email = email
+	f.hash = passwordHash
+	if f.createErr != nil {
+		return store.User{}, f.createErr
+	}
+	return store.User{
+		ID:           42,
+		Email:        email,
+		PasswordHash: passwordHash,
+	}, nil
+}
+
+func TestServiceRegisterHashesPasswordAndNormalizesEmail(t *testing.T) {
+	repo := &fakeUserRepository{}
+	service := NewService(repo)
+
+	result, apiErr := service.Register(context.Background(), "  User.Name+Tag@Example.COM \t", "s3cret-password")
+	if apiErr != nil {
+		t.Fatalf("Register() error = %v, want nil", apiErr)
+	}
+	if result.ID != "42" || result.Email != "user.name+tag@example.com" {
+		t.Fatalf("Register() = %+v, want id=42 email=user.name+tag@example.com", result)
+	}
+	if repo.calls != 1 {
+		t.Fatalf("repository calls = %d, want 1", repo.calls)
+	}
+	if repo.email != "user.name+tag@example.com" {
+		t.Fatalf("repository email = %q, want normalized", repo.email)
+	}
+	if !strings.HasPrefix(repo.hash, "$argon2id$v=19$m=19456,t=2,p=1$") {
+		t.Fatalf("repository hash = %q, want Argon2id PHC prefix", repo.hash)
+	}
+	if strings.Contains(repo.hash, "s3cret-password") {
+		t.Fatal("repository hash contains the raw password")
+	}
+	ok, err := password.Verify("s3cret-password", repo.hash)
+	if err != nil || !ok {
+		t.Fatalf("Verify(stored hash) = (%v, %v), want (true, nil)", ok, err)
+	}
+}
+
+func TestServiceRegisterRejectsInvalidCredentialsBeforeRepository(t *testing.T) {
+	cases := []struct {
+		name     string
+		email    string
+		password string
+	}{
+		{name: "empty email and password", email: "", password: ""},
+		{name: "invalid email", email: "not-an-email", password: "s3cret-password"},
+		{name: "seven char password", email: "user@example.com", password: "1234567"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeUserRepository{}
+			service := NewService(repo)
+			_, apiErr := service.Register(context.Background(), tc.email, tc.password)
+			if apiErr == nil {
+				t.Fatal("Register() = nil, want validation error")
+			}
+			if apiErr.Status != 400 || apiErr.Code != httpapi.CodeValidationError {
+				t.Fatalf("Register() error = %+v, want 400 VALIDATION_ERROR", apiErr)
+			}
+			if repo.calls != 0 {
+				t.Fatalf("repository calls = %d, want 0", repo.calls)
+			}
+		})
+	}
+}
+
+func TestServiceRegisterMapsDuplicateAndInternalErrors(t *testing.T) {
+	repo := &fakeUserRepository{createErr: store.ErrEmailAlreadyExists}
+	service := NewService(repo)
+	_, apiErr := service.Register(context.Background(), "user@example.com", "s3cret-password")
+	if apiErr == nil || apiErr.Status != 409 || apiErr.Code != httpapi.CodeEmailAlreadyExists {
+		t.Fatalf("duplicate Register() error = %+v, want 409 EMAIL_ALREADY_EXISTS", apiErr)
+	}
+	if len(apiErr.Details) != 0 {
+		t.Fatalf("duplicate details = %#v, want none", apiErr.Details)
+	}
+
+	internalCause := errors.New("SQL SELECT password FROM users; secret-token")
+	repo = &fakeUserRepository{createErr: internalCause}
+	service = NewService(repo)
+	_, apiErr = service.Register(context.Background(), "user@example.com", "s3cret-password")
+	if apiErr == nil || apiErr.Status != 500 || apiErr.Code != httpapi.CodeInternalError {
+		t.Fatalf("internal Register() error = %+v, want 500 INTERNAL_ERROR", apiErr)
+	}
+	if apiErr.Message != httpapi.MessageInternalError {
+		t.Fatalf("internal message = %q, want generic", apiErr.Message)
+	}
+	if strings.Contains(apiErr.Error(), "s3cret-password") || strings.Contains(apiErr.Message, "SQL") {
+		t.Fatalf("internal error leaks details: %v", apiErr)
+	}
+}

@@ -12,11 +12,13 @@ import (
 
 // Stable machine-readable error codes from the API contract.
 const (
-	CodeValidationError  = "validation_error"
-	CodeUnauthenticated  = "unauthenticated"
-	CodeNotFound         = "not_found"
-	CodeConflict         = "conflict"
-	CodeInternalError    = "internal_error"
+	CodeValidationError    = "VALIDATION_ERROR"
+	CodeUnauthenticated    = "unauthenticated"
+	CodeNotFound           = "not_found"
+	CodeEmailAlreadyExists = "EMAIL_ALREADY_EXISTS"
+	// CodeConflict is retained as a compatibility alias for EmailConflict.
+	CodeConflict         = CodeEmailAlreadyExists
+	CodeInternalError    = "INTERNAL_ERROR"
 	CodeMethodNotAllowed = "method_not_allowed"
 )
 
@@ -85,7 +87,7 @@ type errorBody struct {
 	RequestID string         `json:"requestId"`
 }
 
-// Validation returns a 400 validation_error with per-field details.
+// Validation returns a 400 VALIDATION_ERROR with per-field details.
 func Validation(details []ErrorDetail) *APIError {
 	copied := make([]ErrorDetail, len(details))
 	copy(copied, details)
@@ -118,12 +120,12 @@ func NotFound() *APIError {
 	}
 }
 
-// EmailConflict returns the canonical 409 conflict response for duplicate email
-// registration.
+// EmailConflict returns the canonical 409 EMAIL_ALREADY_EXISTS response for
+// duplicate email registration.
 func EmailConflict() *APIError {
 	return &APIError{
 		Status:  http.StatusConflict,
-		Code:    CodeConflict,
+		Code:    CodeEmailAlreadyExists,
 		Message: MessageConflict,
 	}
 }

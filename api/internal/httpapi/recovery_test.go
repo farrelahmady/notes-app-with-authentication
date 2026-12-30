@@ -33,7 +33,7 @@ func TestRecoverJSONReturnsSanitized500(t *testing.T) {
 		}
 	}
 	decoded := decodeEnvelope(t, rec.Body.Bytes())
-	if decoded.Error["code"] != "internal_error" || decoded.Error["message"] != "Internal server error." {
+	if decoded.Error["code"] != "INTERNAL_ERROR" || decoded.Error["message"] != "Internal server error." {
 		t.Fatalf("unexpected panic envelope: %#v", decoded.Error)
 	}
 	if decoded.Error["requestId"] != headerID {

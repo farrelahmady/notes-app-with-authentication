@@ -28,7 +28,49 @@ paths:
                       requestId:
                         type: string
                         minLength: 1
+  /auth/register:
+    post:
+      operationId: registerUser
+      summary: Register a new user
+      description: >-
+        Public registration endpoint. Normalizes the email (trim and lowercase),
+        validates the password, stores an Argon2id hash, and returns only the
+        public user data. Registration never creates a session, never sets a
+        cookie, and never returns a token. Request bodies are limited to 16 KiB
+        and must be a single JSON object with no unknown fields.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        "201":
+          description: >-
+            User registered (201). The response contains only id and normalized
+            email with meta.requestId. No session is created, no Set-Cookie
+            header is sent, and no password, hash, or token is returned.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
 components:
+  headers:
+    CacheControlNoStore:
+      description: Authentication responses must not be cached.
+      schema:
+        type: string
+        enum: [no-store]
   schemas:
     ErrorDetail:
       type: object
@@ -37,10 +79,12 @@ components:
       properties:
         field:
           type: string
-          description: Name of the invalid request field.
+          description: Name of the invalid request field or "body" for malformed request bodies.
         code:
           type: string
-          description: Stable validation detail code (for example required, invalid_email, min_length, max_length).
+          description: >-
+            Stable validation detail code (for example required, invalid_email,
+            min_length, max_length, invalid_json, invalid_type, unknown_field).
         message:
           type: string
           description: Human-readable validation failure message.
@@ -50,7 +94,9 @@ components:
       properties:
         code:
           type: string
-          description: Stable machine-readable error code.
+          description: >-
+            Stable machine-readable error code (for example VALIDATION_ERROR,
+            EMAIL_ALREADY_EXISTS, INTERNAL_ERROR).
         message:
           type: string
           description: Human-readable error message.
@@ -69,13 +115,73 @@ components:
       properties:
         error:
           $ref: '#/components/schemas/ErrorBody'
+    ErrorResponse:
+      $ref: '#/components/schemas/ErrorEnvelope'
+    ResponseMeta:
+      type: object
+      required: [requestId]
+      additionalProperties: false
+      properties:
+        requestId:
+          type: string
+          minLength: 1
+          description: Server-generated request identifier. Matches the X-Request-ID response header.
+    UserPublic:
+      type: object
+      required: [id, email]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: User identifier encoded as a decimal string.
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Normalized email address (trimmed and lowercased).
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: >-
+            Email address. Surrounding whitespace is trimmed and the address is
+            lowercased before validation and storage.
+        password:
+          type: string
+          minLength: 8
+          maxLength: 1024
+          writeOnly: true
+          description: >-
+            Password of 8 to 1024 Unicode characters and at most 4096 bytes. It
+            is not trimmed and is never returned, logged, or stored in plaintext.
+    RegisterResponse:
+      type: object
+      required: [data, meta]
+      additionalProperties: false
+      properties:
+        data:
+          $ref: '#/components/schemas/UserPublic'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
   responses:
     BadRequest:
-      description: Validation failed (400 validation_error). The details array lists validation errors per field without echoing input values.
+      description: >-
+        Validation failed (400 VALIDATION_ERROR). Covers malformed or oversized
+        JSON, wrong field types, unknown fields, missing required fields, and
+        invalid email or password bounds. The details array lists validation
+        errors per field without echoing input values.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
+            $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
       description: Authentication is required (401 unauthenticated). Missing and invalid sessions produce the same response.
       content:
@@ -89,11 +195,14 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: Email is already registered (409 conflict).
+      description: Email is already registered (409 EMAIL_ALREADY_EXISTS). Duplicate checks are case-insensitive and ignore surrounding whitespace.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
+            $ref: '#/components/schemas/ErrorResponse'
     MethodNotAllowed:
       description: Method not allowed (405 method_not_allowed) from the router fallback.
       content:
@@ -101,8 +210,11 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     InternalServerError:
-      description: Generic internal server error (500 internal_error). The message is intentionally generic and never includes stack traces, SQL, input values, or internal details.
+      description: Generic internal server error (500 INTERNAL_ERROR). The message is intentionally generic and never includes stack traces, SQL, input values, or internal details.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
+            $ref: '#/components/schemas/ErrorResponse'

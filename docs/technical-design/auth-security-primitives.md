@@ -8,7 +8,7 @@ mendaftarkan endpoint atau mengubah skema database.
 - `api/internal/auth`: normalisasi email (`TrimSpace` lalu lowercase), validasi
   email maksimal 254 byte, dan validasi password 8–1024 code point Unicode
   dengan batas 4096 byte tanpa trim. Error validasi memakai amplop
-  `validation_error` dari `api/internal/httpapi` dan tidak menggemakan input.
+  `VALIDATION_ERROR` dari `api/internal/httpapi` dan tidak menggemakan input.
 - `api/internal/auth/password`: hashing dan verifikasi Argon2id format PHC
   (`$argon2id$v=19$m=19456,t=2,p=1$...`) dengan salt acak 16 byte per hash,
   parameter dibaca dari hash saat verifikasi, dan perbandingan constant-time.

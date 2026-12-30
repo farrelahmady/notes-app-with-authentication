@@ -33,7 +33,7 @@ type FieldRule struct {
 }
 
 // Validate evaluates rules in order and returns nil when every rule passes. On
-// failure it returns a 400 validation_error with one detail per invalid field
+// failure it returns a 400 VALIDATION_ERROR with one detail per invalid field
 // in rule order. Input values are never included in details.
 func Validate(rules []FieldRule) *APIError {
 	var details []ErrorDetail
