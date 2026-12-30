@@ -91,6 +91,11 @@ Fase baca: `guard-check` (edit), `loading`, `ready`, `not-found`, `error`,
   single-flight, validasi klien, 400, 401, 404 generik, 5xx/jaringan tanpa
   retry otomatis, Batal tanpa mutasi, revalidasi dengan q aktif, SSR route terproteksi,
   fokus error, dan audit source tanpa storage/raw fetch.
+- `web/tests/notes-detail-ui-acceptance.test.mjs`: suite penerimaan AC-01
+  sampai AC-13 Story st-05 yang mencakup alur create/edit bersama detail dan
+  delete, termasuk route guard, 400, 401, 404 generik, revalidasi daftar,
+  aksesibilitas, storage, dan responsif; pemetaan lengkap ada di
+  `web/docs/notes-detail-ui-test-matrix.md`.
 - Semua test memakai `node:test`, `react-dom/server`, stub Next.js, dan mock
   `fetch`; tidak ada browser/Playwright/display yang dibutuhkan dan tidak ada
   test browser di `make test`/`make check`.

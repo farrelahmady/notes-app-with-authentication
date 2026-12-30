@@ -84,6 +84,8 @@ pernah diteruskan ke UI.
 - `web/tests/note-state-components.test.mjs`
 - `web/tests/note-errors.test.mjs`
 - `web/tests/notes-revalidation.test.mjs`
+- `web/tests/notes-detail-ui-acceptance.test.mjs` (suite penerimaan AC-01–AC-13
+  Story st-05; lihat `web/docs/notes-detail-ui-test-matrix.md`)
 
 Seluruh test memakai `node:test`, `react-dom/server`, dan loader TSX yang
 sudah ada; tidak ada browser/Playwright dan tidak ada test browser yang

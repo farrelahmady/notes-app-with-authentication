@@ -79,6 +79,11 @@ Fase eksklusif: `guard-check`, `loading`, `detail`, `not-found`, `error`,
   5xx/jaringan + retry, dialog accessible, focus trap murni, cancel tanpa
   delete, single-flight, error delete di dialog, 404/401 delete, revalidasi +
   q, SSR route terproteksi, audit source tanpa storage/raw fetch.
+- `web/tests/notes-detail-ui-acceptance.test.mjs`: suite penerimaan AC-01
+  sampai AC-13 Story st-05 untuk detail, buat, ubah, dan hapus, termasuk dialog
+  hapus/`Escape`/fokus, 400/401/404, revalidasi daftar, aksesibilitas, storage,
+  dan responsif; pemetaan lengkap ada di
+  `web/docs/notes-detail-ui-test-matrix.md`.
 - Semua test memakai `node:test`, `react-dom/server`, stub Next.js, dan mock
   `fetch`; tidak ada browser/Playwright/display yang dibutuhkan dan tidak ada
   test browser di `make test`/`make check`.
