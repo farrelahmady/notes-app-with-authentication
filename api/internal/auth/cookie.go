@@ -16,22 +16,29 @@ const (
 	sessionCookieDomain = ""
 )
 
-func newSessionCookie(token string, expiresAt time.Time, cfg config.SessionConfig) *http.Cookie {
-	maxAge := int(cfg.TTL / time.Second)
-	if maxAge < 0 {
-		maxAge = 0
-	}
+// sessionCookie is the single builder for issued and cleared session cookies.
+// Path, Domain, HttpOnly, and SameSite=Lax are intentionally fixed here so
+// login, middleware, and logout can never drift from the cookie contract.
+func sessionCookie(value string, expiresAt time.Time, maxAge int, secure bool) *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
-		Value:    token,
+		Value:    value,
 		Path:     sessionCookiePath,
 		Domain:   sessionCookieDomain,
 		Expires:  expiresAt.UTC(),
 		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   cfg.CookieSecure,
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	}
+}
+
+func newSessionCookie(token string, expiresAt time.Time, cfg config.SessionConfig) *http.Cookie {
+	maxAge := int(cfg.TTL / time.Second)
+	if maxAge < 0 {
+		maxAge = 0
+	}
+	return sessionCookie(token, expiresAt, maxAge, cfg.CookieSecure)
 }
 
 // ClearSessionCookie returns an expired session cookie that removes the cookie
@@ -41,15 +48,5 @@ func newSessionCookie(token string, expiresAt time.Time, cfg config.SessionConfi
 // when session configuration requires it or the request itself is HTTPS.
 func ClearSessionCookie(r *http.Request, cfg config.SessionConfig) *http.Cookie {
 	secure := cfg.CookieSecure || (r != nil && r.TLS != nil)
-	return &http.Cookie{
-		Name:     SessionCookieName,
-		Value:    "",
-		Path:     sessionCookiePath,
-		Domain:   sessionCookieDomain,
-		Expires:  time.Unix(0, 0).UTC(),
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-	}
+	return sessionCookie("", time.Unix(0, 0), -1, secure)
 }
