@@ -22,6 +22,11 @@ var (
 	// references a user that does not exist.
 	ErrUserNotFound = errors.New("user not found")
 
+	// ErrSessionNotFound is returned when no active (unexpired) session matches
+	// a token digest. It intentionally does not distinguish unknown, revoked,
+	// and expired sessions.
+	ErrSessionNotFound = errors.New("session not found")
+
 	// ErrInternal is returned for any unexpected database failure. Its message
 	// intentionally carries no SQL or driver detail.
 	ErrInternal = errors.New("database operation failed")

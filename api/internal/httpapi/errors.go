@@ -14,7 +14,10 @@ import (
 const (
 	CodeValidationError    = "VALIDATION_ERROR"
 	CodeInvalidCredentials = "INVALID_CREDENTIALS"
-	CodeUnauthenticated    = "unauthenticated"
+	CodeUnauthorized       = "UNAUTHORIZED"
+	// CodeUnauthenticated is retained as a compatibility alias for
+	// CodeUnauthorized.
+	CodeUnauthenticated    = CodeUnauthorized
 	CodeNotFound           = "not_found"
 	CodeEmailAlreadyExists = "EMAIL_ALREADY_EXISTS"
 	// CodeConflict is retained as a compatibility alias for EmailConflict.
@@ -27,11 +30,14 @@ const (
 const (
 	MessageValidationError    = "Validation failed."
 	MessageInvalidCredentials = "Invalid email or password."
-	MessageUnauthenticated    = "Authentication is required."
-	MessageNotFound           = "Resource not found."
-	MessageConflict           = "Email is already registered."
-	MessageInternalError      = "Internal server error."
-	MessageMethodNotAllowed   = "Method not allowed."
+	MessageUnauthorized       = "Authentication required"
+	// MessageUnauthenticated is retained as a compatibility alias for
+	// MessageUnauthorized.
+	MessageUnauthenticated  = MessageUnauthorized
+	MessageNotFound         = "Resource not found."
+	MessageConflict         = "Email is already registered."
+	MessageInternalError    = "Internal server error."
+	MessageMethodNotAllowed = "Method not allowed."
 )
 
 // ErrorDetail describes a single validation failure without echoing input
@@ -112,13 +118,14 @@ func InvalidCredentials() *APIError {
 	}
 }
 
-// Unauthenticated returns a 401 unauthenticated error. Missing and invalid
-// sessions intentionally produce the same response.
+// Unauthenticated returns the generic 401 UNAUTHORIZED error used for missing
+// and invalid sessions. Missing, malformed, unknown, revoked, and expired
+// sessions intentionally produce the same code, message, and no details.
 func Unauthenticated() *APIError {
 	return &APIError{
 		Status:  http.StatusUnauthorized,
-		Code:    CodeUnauthenticated,
-		Message: MessageUnauthenticated,
+		Code:    CodeUnauthorized,
+		Message: MessageUnauthorized,
 	}
 }
 

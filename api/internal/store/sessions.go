@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"time"
 )
 
@@ -11,6 +13,12 @@ const insertSessionSQL = `
 	INSERT INTO sessions (user_id, token_hash, expires_at)
 	VALUES ($1, $2, $3)
 	RETURNING id, user_id, token_hash, expires_at, created_at`
+
+const selectActiveSessionByTokenHashSQL = `
+	SELECT s.id, s.user_id
+	FROM sessions s
+	JOIN users u ON u.id = s.user_id
+	WHERE s.token_hash = $1 AND s.expires_at > $2`
 
 // CreateSession stores a session for userID with the supplied 32-byte SHA-256
 // token digest and expiry time. The digest is persisted as lowercase hex in
@@ -47,5 +55,33 @@ func (s *Store) CreateSession(
 
 	session.ExpiresAt = session.ExpiresAt.UTC()
 	session.CreatedAt = session.CreatedAt.UTC()
+	return session, nil
+}
+
+// FindActiveByTokenHash returns the session whose SHA-256 token digest matches
+// tokenHash and whose expires_at is strictly after now (UTC). It returns
+// ErrSessionNotFound when no active session matches so unknown, revoked, and
+// expired sessions are indistinguishable, and ErrInternal for any database
+// failure.
+func (s *Store) FindActiveByTokenHash(
+	ctx context.Context,
+	tokenHash [sha256.Size]byte,
+	now time.Time,
+) (Session, error) {
+	storedTokenHash := hex.EncodeToString(tokenHash[:])
+
+	var session Session
+	err := s.db.QueryRowContext(
+		ctx,
+		selectActiveSessionByTokenHashSQL,
+		storedTokenHash,
+		now.UTC(),
+	).Scan(&session.ID, &session.UserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Session{}, ErrSessionNotFound
+		}
+		return Session{}, ErrInternal
+	}
 	return session, nil
 }

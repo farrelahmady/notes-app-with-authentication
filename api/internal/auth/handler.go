@@ -3,14 +3,9 @@ package auth
 import (
 	"errors"
 	"net/http"
-	"time"
 
-	"peo.local/app/internal/config"
 	"peo.local/app/internal/httpapi"
 )
-
-// SessionCookieName is the name of the HttpOnly session cookie.
-const SessionCookieName = "session"
 
 // UserPublic is the only user shape ever returned by auth endpoints.
 type UserPublic struct {
@@ -84,21 +79,4 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		ID:    result.ID,
 		Email: result.Email,
 	})
-}
-
-func newSessionCookie(token string, expiresAt time.Time, cfg config.SessionConfig) *http.Cookie {
-	maxAge := int(cfg.TTL / time.Second)
-	if maxAge < 0 {
-		maxAge = 0
-	}
-	return &http.Cookie{
-		Name:     SessionCookieName,
-		Value:    token,
-		Path:     "/",
-		Expires:  expiresAt.UTC(),
-		MaxAge:   maxAge,
-		HttpOnly: true,
-		Secure:   cfg.CookieSecure,
-		SameSite: http.SameSiteLaxMode,
-	}
 }

@@ -62,8 +62,8 @@ func TestWriteErrorContract(t *testing.T) {
 			name:    "unauthenticated",
 			apiErr:  Unauthenticated(),
 			status:  http.StatusUnauthorized,
-			code:    "unauthenticated",
-			message: "Authentication is required.",
+			code:    "UNAUTHORIZED",
+			message: "Authentication required",
 		},
 		{
 			name:    "not found",
