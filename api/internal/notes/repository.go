@@ -44,6 +44,15 @@ type Store interface {
 	Delete(ctx context.Context, userID, noteID int64) (int64, error)
 }
 
+// SearchStore extends Store with an optional owner-scoped case-insensitive
+// substring search. pattern must already be wrapped with wildcards and have
+// LIKE metacharacters escaped by the caller; it is always bound as a query
+// parameter and never interpolated into SQL.
+type SearchStore interface {
+	Store
+	Search(ctx context.Context, userID int64, pattern string) ([]Note, error)
+}
+
 const (
 	createNoteSQL = `
 		INSERT INTO notes (user_id, title, content)
@@ -54,6 +63,13 @@ const (
 		SELECT id, user_id, title, content, created_at, updated_at
 		FROM notes
 		WHERE user_id = $1
+		ORDER BY updated_at DESC, id DESC`
+
+	searchNotesByUserSQL = `
+		SELECT id, user_id, title, content, created_at, updated_at
+		FROM notes
+		WHERE user_id = $1
+			AND (title ILIKE $2 ESCAPE E'\\' OR content ILIKE $2 ESCAPE E'\\')
 		ORDER BY updated_at DESC, id DESC`
 
 	getNoteForUserSQL = `
@@ -79,6 +95,7 @@ type PostgresStore struct {
 }
 
 var _ Store = (*PostgresStore)(nil)
+var _ SearchStore = (*PostgresStore)(nil)
 
 // NewPostgresStore returns a notes repository backed by the provided PostgreSQL
 // database handle.
@@ -107,6 +124,38 @@ func (s *PostgresStore) Create(ctx context.Context, userID int64, title, content
 // id DESC. It returns a non-nil empty slice when the user has no notes.
 func (s *PostgresStore) List(ctx context.Context, userID int64) ([]Note, error) {
 	rows, err := s.db.QueryContext(ctx, listNotesByUserSQL, userID)
+	if err != nil {
+		return nil, ErrInternal
+	}
+	defer rows.Close()
+
+	notes := make([]Note, 0)
+	for rows.Next() {
+		var note Note
+		if err := rows.Scan(
+			&note.ID,
+			&note.UserID,
+			&note.Title,
+			&note.Content,
+			&note.CreatedAt,
+			&note.UpdatedAt,
+		); err != nil {
+			return nil, ErrInternal
+		}
+		notes = append(notes, normalizeNote(note))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, ErrInternal
+	}
+	return notes, nil
+}
+
+// Search returns only notes owned by userID whose title or content matches
+// pattern case-insensitively. The pattern is bound as a parameter and used with
+// an explicit ESCAPE clause; a row matching both title and content still appears
+// once. Ordering and the empty-slice behavior match List.
+func (s *PostgresStore) Search(ctx context.Context, userID int64, pattern string) ([]Note, error) {
+	rows, err := s.db.QueryContext(ctx, searchNotesByUserSQL, userID, pattern)
 	if err != nil {
 		return nil, ErrInternal
 	}

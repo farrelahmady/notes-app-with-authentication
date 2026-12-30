@@ -48,7 +48,10 @@ func NewHandler(store Store) *Handler {
 }
 
 // List handles GET /api/v1/notes. It returns only notes owned by the
-// authenticated session user, always as a JSON array ([] when empty).
+// authenticated session user, always as a JSON array ([] when empty). The
+// optional q query parameter is validated only after the session principal is
+// confirmed; an empty or whitespace-only q uses the normal list path, while a
+// non-empty q filters owner-scoped notes by case-insensitive substring.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -62,7 +65,24 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	records, err := h.store.List(r.Context(), principal.UserID)
+	query, validationErr := normalizeSearchQuery(r.URL.Query().Get(FieldQuery))
+	if validationErr != nil {
+		httpapi.WriteError(w, r, validationErr)
+		return
+	}
+
+	var records []Note
+	var err error
+	if query == "" {
+		records, err = h.store.List(r.Context(), principal.UserID)
+	} else {
+		searcher, ok := h.store.(SearchStore)
+		if !ok {
+			httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store does not support search")))
+			return
+		}
+		records, err = searcher.Search(r.Context(), principal.UserID, SearchPattern(query))
+	}
 	if err != nil {
 		httpapi.WriteError(w, r, httpapi.Internal(err))
 		return

@@ -182,15 +182,38 @@ paths:
         deterministically by updated_at DESC then id DESC. Data is always an
         array and is [] when the user has no notes. The owner is derived solely
         from the server-side session; query, header, or path values cannot
-        select another user's notes. Search q and pagination are not part of
-        this endpoint.
+        select another user's notes. Optional search q is trimmed (Unicode
+        whitespace); after trimming, an empty q behaves exactly like the
+        normal list and a non-empty q of at most 100 Unicode code points
+        matches notes whose title or content contains q as a case-insensitive
+        substring. The characters %, _, and backslash in q are matched
+        literally. Invalid UTF-8 or a trimmed q longer than 100 code points
+        returns 400 VALIDATION_ERROR with a detail referring to field q. A
+        missing, unknown, revoked, expired, or malformed session always returns
+        401 before q is validated. No matches returns 200 with an empty array.
+        Pagination is not part of this endpoint.
       security:
         - cookieAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: >-
+            Optional case-insensitive substring search over note title and
+            content. Surrounding whitespace is trimmed first; an empty or
+            whitespace-only value uses the normal list path. Maximum 100
+            Unicode code points after trimming; 100 is accepted and more is
+            rejected with 400. %, _, and backslash are escaped and matched
+            literally. Invalid UTF-8 returns 400 VALIDATION_ERROR.
+          schema:
+            type: string
+            maxLength: 100
       responses:
         "200":
           description: >-
-            Notes owned by the session user (200). Contains the Note array with
-            meta.requestId; other users' notes are never included.
+            Notes owned by the session user (200), optionally filtered by q.
+            Contains the Note array with meta.requestId; other users' notes are
+            never included. An empty result is [].
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -198,6 +221,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteListResponse'
+        "400":
+          $ref: '#/components/responses/NoteSearchValidationError'
         "401":
           $ref: '#/components/responses/Unauthorized'
         "500":
@@ -621,7 +646,8 @@ components:
           type: array
           description: >-
             Notes owned by the session user ordered by updated_at DESC then
-            id DESC. Always [] when the user has no notes.
+            id DESC, optionally filtered by the search query q. Always []
+            when the user has no notes or no note matches q.
           items:
             $ref: '#/components/schemas/Note'
         meta:
@@ -647,6 +673,20 @@ components:
         wrong field types, title blank after trimming, and NUL characters. The
         details array lists field/code/message entries without echoing input
         values. Invalid payloads never create or modify notes.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NoteSearchValidationError:
+      description: >-
+        Search query validation failed (400 VALIDATION_ERROR). Returned when q
+        is not valid UTF-8, contains NUL characters, or exceeds 100 Unicode
+        code points after trimming. The details array refers to field "q"
+        without echoing input values. Session validation runs before q
+        validation, so invalid sessions always return 401 instead.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
