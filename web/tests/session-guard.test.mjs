@@ -283,7 +283,18 @@ test("protected layout defense-in-depth dinamis, no-store, dan tidak merender ch
     layoutSource,
     /if \(!decision\.allowed\)\s*{\s*redirect\(decision\.redirectTo\);/s,
   );
-  assert.match(layoutSource, /return <>\{children\}<\/>;/);
+  assert.match(
+    layoutSource,
+    /import \{ SessionProvider \} from "\.\.\/\.\.\/components\/auth\/SessionProvider\.tsx"/,
+  );
+  assert.match(
+    layoutSource,
+    /return \(\s*<SessionProvider initialUser=\{decision\.user\}>\{children\}<\/SessionProvider>\s*\);/s,
+  );
+  const guardIndex = layoutSource.indexOf("if (!decision.allowed)");
+  const providerIndex = layoutSource.indexOf("<SessionProvider");
+  assert.ok(guardIndex !== -1 && providerIndex !== -1);
+  assert.ok(guardIndex < providerIndex, "SessionProvider hanya dirender setelah guard lolos");
 
   const unauthenticated = decideProtectedAccess(
     { status: "unauthenticated", reason: "invalid" },

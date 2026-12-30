@@ -12,6 +12,7 @@ export const AUTH_MESSAGES = {
   registrationFailed: "Pendaftaran gagal. Silakan coba lagi.",
   invalidCredentials: "Email atau kata sandi salah. Silakan coba lagi.",
   loginFailed: "Gagal masuk. Silakan coba lagi.",
+  logoutFailed: "Gagal keluar. Silakan coba lagi.",
 } as const;
 
 export interface AuthFormValues {

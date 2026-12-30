@@ -1,0 +1,57 @@
+import { logout as logoutAccount } from "../api/auth.ts";
+import { AUTH_MESSAGES } from "./form-validation.ts";
+
+export const LOGOUT_NOTICE_PATH = "/login?logged_out=1";
+export const LOGOUT_ERROR_MESSAGE = AUTH_MESSAGES.logoutFailed;
+
+export type SubmitLogoutResult =
+  | {
+      kind: "logged-out";
+      destination: string;
+    }
+  | {
+      kind: "error";
+      message: string;
+    };
+
+export interface SubmitLogoutOptions {
+  logoutFn?: () => Promise<void>;
+  clearSession?: () => void;
+  navigate?: (destination: string) => void;
+}
+
+/**
+ * Semua kegagalan logout (5xx, network, atau error lain) dipetakan ke pesan
+ * tetap yang aman dan dapat dicoba lagi. Pesan mentah server/HTML/stack trace
+ * tidak pernah ditampilkan.
+ */
+export function mapLogoutError(_error: unknown): string {
+  return LOGOUT_ERROR_MESSAGE;
+}
+
+/**
+ * Alur logout: panggil endpoint logout lewat klien terpusat (mode auth
+ * `logout`, sehingga 2xx maupun 401 dianggap mengakhiri sesi). Pada sukses,
+ * state sesi dibersihkan lebih dulu agar konten terproteksi langsung unmount,
+ * lalu redirect ke /login dengan notice logout berhasil. Pada kegagalan state
+ * dipertahankan dan error dapat dicoba lagi.
+ */
+export async function submitLogout(
+  options: SubmitLogoutOptions = {},
+): Promise<SubmitLogoutResult> {
+  const runLogout = options.logoutFn ?? logoutAccount;
+
+  try {
+    await runLogout();
+  } catch (error) {
+    return {
+      kind: "error",
+      message: mapLogoutError(error),
+    };
+  }
+
+  options.clearSession?.();
+  const destination = LOGOUT_NOTICE_PATH;
+  options.navigate?.(destination);
+  return { kind: "logged-out", destination };
+}

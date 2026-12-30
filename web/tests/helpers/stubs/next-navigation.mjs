@@ -1,3 +1,11 @@
+export function usePathname() {
+  return globalThis.__authTestPathname ?? "/notes";
+}
+
+export function useSearchParams() {
+  return new URLSearchParams(globalThis.__authTestSearch ?? "");
+}
+
 export function useRouter() {
   return {
     replace(destination) {
