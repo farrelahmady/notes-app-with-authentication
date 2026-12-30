@@ -11,6 +11,7 @@ import (
 	"peo.local/app/internal/app"
 	"peo.local/app/internal/config"
 	"peo.local/app/internal/migrate"
+	"peo.local/app/internal/notes"
 	"peo.local/app/internal/store"
 )
 
@@ -33,7 +34,7 @@ func main() {
 	}
 	defer db.Close()
 
-	r := app.NewRouterWithConfig(store.New(db), sessionConfig)
+	r := app.NewRouterWithConfig(store.New(db), sessionConfig, notes.NewPostgresStore(db))
 	port := os.Getenv("API_PORT")
 	if port == "" {
 		port = "8080"

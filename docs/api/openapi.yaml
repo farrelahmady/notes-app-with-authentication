@@ -172,6 +172,73 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "500":
           $ref: '#/components/responses/InternalServerError'
+  /notes:
+    get:
+      operationId: listNotes
+      summary: List the authenticated user's notes
+      description: >-
+        Protected endpoint. Requires the HttpOnly session cookie issued by
+        login. Returns only notes owned by the session user, ordered
+        deterministically by updated_at DESC then id DESC. Data is always an
+        array and is [] when the user has no notes. The owner is derived solely
+        from the server-side session; query, header, or path values cannot
+        select another user's notes. Search q and pagination are not part of
+        this endpoint.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: >-
+            Notes owned by the session user (200). Contains the Note array with
+            meta.requestId; other users' notes are never included.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteListResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+  /notes/{id}:
+    get:
+      operationId: getNote
+      summary: Get one of the authenticated user's notes
+      description: >-
+        Protected endpoint. Requires the HttpOnly session cookie issued by
+        login. Looks up the note by both the path id and the session user id.
+        A note owned by the session user returns 200 with the Note. A note that
+        does not exist, belongs to another user, or has an invalid path id all
+        return the identical 404 NOT_FOUND response with message "Note not
+        found" and no details or note data.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Note identifier encoded as a decimal string.
+          schema:
+            type: string
+            pattern: '^[0-9]+$'
+      responses:
+        "200":
+          description: Note owned by the session user (200) with meta.requestId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NoteNotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
 components:
   securitySchemes:
     cookieAuth:
@@ -230,8 +297,8 @@ components:
           type: string
           description: >-
             Stable machine-readable error code (for example VALIDATION_ERROR,
-            INVALID_CREDENTIALS, UNAUTHORIZED, EMAIL_ALREADY_EXISTS,
-            INTERNAL_ERROR).
+            INVALID_CREDENTIALS, UNAUTHORIZED, NOT_FOUND,
+            EMAIL_ALREADY_EXISTS, INTERNAL_ERROR).
         message:
           type: string
           description: Human-readable error message.
@@ -351,6 +418,56 @@ components:
           description: Logout has no payload; data is always null.
         meta:
           $ref: '#/components/schemas/ResponseMeta'
+    Note:
+      type: object
+      required: [id, user_id, title, content, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Note identifier encoded as a decimal string.
+        user_id:
+          type: string
+          description: >-
+            Owner user identifier encoded as a decimal string. Always the
+            session owner and read-only; never accepted from request input.
+        title:
+          type: string
+          description: Note title.
+        content:
+          type: string
+          description: Note content; may be an empty string.
+        created_at:
+          type: string
+          format: date-time
+          description: Creation timestamp in RFC3339 UTC.
+        updated_at:
+          type: string
+          format: date-time
+          description: Last update timestamp in RFC3339 UTC.
+    NoteResponse:
+      type: object
+      required: [data, meta]
+      additionalProperties: false
+      properties:
+        data:
+          $ref: '#/components/schemas/Note'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    NoteListResponse:
+      type: object
+      required: [data, meta]
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          description: >-
+            Notes owned by the session user ordered by updated_at DESC then
+            id DESC. Always [] when the user has no notes.
+          items:
+            $ref: '#/components/schemas/Note'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
   responses:
     BadRequest:
       description: >-
@@ -380,6 +497,20 @@ components:
             $ref: '#/components/schemas/ErrorEnvelope'
     NotFound:
       description: Resource not found (404 not_found). A missing resource and a resource owned by another user produce the same status, code, message, and body shape with no details or resource identifiers, preventing information leakage.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NoteNotFound:
+      description: >-
+        Note not found (404 NOT_FOUND). Returned when the note does not exist,
+        belongs to another user, or the path id is not a valid note identifier.
+        All cases produce the identical envelope with code NOT_FOUND, message
+        "Note not found", and no details or note data; only requestId may
+        differ.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
       content:
         application/json:
           schema:
