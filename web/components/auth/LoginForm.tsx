@@ -88,6 +88,7 @@ export function LoginForm({ next }: LoginFormProps) {
         noValidate
         onSubmit={handleSubmit}
         aria-busy={submitting ? "true" : undefined}
+        aria-describedby={formError ? "login-form-error" : undefined}
         className="flex w-full min-w-0 flex-col gap-4"
       >
         <FormField
