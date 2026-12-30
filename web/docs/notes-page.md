@@ -54,9 +54,13 @@ yang bukan milik permintaan terbaru.
 - `NotesPageHeader`: `h1` "Catatan Saya" dan tautan "Buat catatan" ke
   `/notes/new`.
 - `NotesSearchForm`: form `role="search"`, label terlihat "Cari catatan", input
-  `maxLength=100` dengan `autocomplete="off"`, tombol Cari yang nonaktif selama
+  dengan `autocomplete="off"` tanpa atribut native `maxLength` (karena batas
+  native dihitung dalam UTF-16 code unit), tombol Cari yang nonaktif selama
   loading, tombol "Hapus pencarian" saat input berisi, helper/penghitung, dan
-  validasi inline.
+  validasi inline. Panjang 100 karakter dihitung dalam Unicode code point dan
+  divalidasi eksplisit saat perubahan input maupun submit di controller/reducer,
+  sehingga 100 emoji diterima utuh dan paste lebih dari 100 karakter ditolak
+  tanpa dipotong atau mengirim permintaan.
 - `NotesResultsRegion`: landmark `section` berlabel "Hasil catatan" dengan
   `aria-busy` saat guard-check/loading dan `aria-live="polite"`; hanya satu state
   yang dirender (guard-check, loading, daftar, kosong, hasil pencarian kosong,

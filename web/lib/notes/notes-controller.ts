@@ -186,7 +186,6 @@ export function createNotesController(
     const validationError = validateSearchQuery(rawInput);
     if (validationError) {
       dispatch({ type: "SET_INPUT", value: rawInput });
-      dispatch({ type: "VALIDATION_ERROR", message: validationError });
       return;
     }
     const normalized = normalizeSearchQuery(rawInput);

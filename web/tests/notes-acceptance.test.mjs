@@ -130,6 +130,25 @@ function render(Component, props) {
   return renderToStaticMarkup(React.createElement(Component, props));
 }
 
+function findHostElement(node, predicate) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findHostElement(child, predicate);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+  if (!React.isValidElement(node)) {
+    return null;
+  }
+  if (predicate(node)) {
+    return node;
+  }
+  return findHostElement(node.props?.children, predicate);
+}
+
 function loadingState(query = null) {
   return notesReducer(createInitialNotesState(USER_A.id), {
     type: "LOAD_START",
@@ -292,6 +311,39 @@ test("AC-02 pencarian server-side q: trim, kosong, 1-100, tepat 100, >100, Hapus
   await controller.activateUser(USER_A.id);
   assert.equal(requests.at(-1).url, "/api/v1/notes");
 
+  let pendingSubmit = null;
+  const renderSearchForm = () =>
+    NotesSearchForm({
+      value: controller.getState().input,
+      onChange: (value) => controller.setInput(value),
+      onSubmit: () => {
+        pendingSubmit = controller.submitSearch(controller.getState().input);
+      },
+      onClear: () => {
+        pendingSubmit = controller.clearSearch();
+      },
+      validationError: controller.getState().validationError,
+      submitting: controller.getState().phase === "loading",
+    });
+  const inputOf = (tree) =>
+    findHostElement(tree, (element) => element.type === "input");
+  const formOf = (tree) =>
+    findHostElement(tree, (element) => element.type === "form");
+  const submitThroughForm = async () => {
+    const form = formOf(renderSearchForm());
+    assert.ok(form);
+    let prevented = false;
+    pendingSubmit = null;
+    form.props.onSubmit({
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.ok(pendingSubmit);
+    await pendingSubmit;
+  };
+
   controller.setInput("  halo dunia  ");
   await controller.submitSearch("  halo dunia  ");
   assert.equal(requests.at(-1).url, "/api/v1/notes?q=halo+dunia");
@@ -319,33 +371,43 @@ test("AC-02 pencarian server-side q: trim, kosong, 1-100, tepat 100, >100, Hapus
 
   const callsBeforeTooLong = requests.length;
   const tooLong = "x".repeat(101);
-  await controller.submitSearch(tooLong);
-  assert.equal(requests.length, callsBeforeTooLong);
-  assert.match(controller.getState().validationError ?? "", /100/);
+  const pasteInput = inputOf(renderSearchForm());
+  assert.ok(pasteInput);
+  assert.equal(pasteInput.props.maxLength, undefined);
+  pasteInput.props.onChange({ target: { value: tooLong } });
   assert.equal(controller.getState().input, tooLong);
+  assert.match(controller.getState().validationError ?? "", /100/);
   assert.equal(controller.getState().phase, "list");
-  const invalidMarkup = render(NotesSearchForm, {
-    value: controller.getState().input,
-    onChange: () => {},
-    onSubmit: () => {},
-    onClear: () => {},
-    validationError: controller.getState().validationError,
-  });
-  assert.match(invalidMarkup, /maxlength="100"/i);
+  assert.equal(requests.length, callsBeforeTooLong);
+  const invalidMarkup = renderToStaticMarkup(renderSearchForm());
+  assert.doesNotMatch(invalidMarkup, /maxlength=/i);
   assert.match(invalidMarkup, /aria-invalid="true"/);
   assert.match(invalidMarkup, /role="alert"/);
   assert.match(invalidMarkup, /Kata kunci pencarian maksimal 100 karakter\./);
+  await submitThroughForm();
+  assert.equal(requests.length, callsBeforeTooLong);
 
   const emoji100 = "😀".repeat(100);
-  await controller.submitSearch(emoji100);
+  const emojiInput = inputOf(renderSearchForm());
+  assert.ok(emojiInput);
+  emojiInput.props.onChange({ target: { value: emoji100 } });
+  assert.equal(controller.getState().input, emoji100);
+  assert.equal(Array.from(controller.getState().input).length, 100);
+  assert.equal(controller.getState().validationError, null);
+  await submitThroughForm();
   assert.equal(
     new URL(requests.at(-1).url, "https://app.example").searchParams.get("q"),
     emoji100,
   );
   const callsBeforeEmojiTooLong = requests.length;
-  await controller.submitSearch("😀".repeat(101));
-  assert.equal(requests.length, callsBeforeEmojiTooLong);
+  const emojiTooLong = "😀".repeat(101);
+  const emojiPasteInput = inputOf(renderSearchForm());
+  assert.ok(emojiPasteInput);
+  emojiPasteInput.props.onChange({ target: { value: emojiTooLong } });
+  assert.equal(controller.getState().input, emojiTooLong);
   assert.match(controller.getState().validationError ?? "", /100/);
+  await submitThroughForm();
+  assert.equal(requests.length, callsBeforeEmojiTooLong);
 
   controller.setInput("tidak-ada");
   await controller.submitSearch("tidak-ada");

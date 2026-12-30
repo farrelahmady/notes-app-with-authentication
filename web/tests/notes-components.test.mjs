@@ -28,6 +28,9 @@ const {
   createInitialNotesState,
   notesReducer,
 } = await import("../lib/notes/notes-state.ts");
+const { createNotesController } = await import(
+  "../lib/notes/notes-controller.ts"
+);
 
 const AUTHENTICATED_USER = {
   id: "user-1",
@@ -45,6 +48,25 @@ const NOTE = {
 
 function render(Component, props) {
   return renderToStaticMarkup(React.createElement(Component, props));
+}
+
+function findHostElement(node, predicate) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findHostElement(child, predicate);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+  if (!React.isValidElement(node)) {
+    return null;
+  }
+  if (predicate(node)) {
+    return node;
+  }
+  return findHostElement(node.props?.children, predicate);
 }
 
 function loadingState(query = null) {
@@ -99,7 +121,7 @@ test("NotesSearchForm aksesibel: label, role search, batas 100, penghitung, vali
     /<input[^>]*id="cari-catatan"[^>]*type="text"[^>]*name="cari-catatan"/,
   );
   assert.match(emptyMarkup, /autocomplete="off"/i);
-  assert.match(emptyMarkup, /maxlength="100"/i);
+  assert.doesNotMatch(emptyMarkup, /maxlength=/i);
   assert.match(emptyMarkup, /placeholder="Cari di judul dan isi\.\.\."/);
   assert.match(emptyMarkup, /Maks\. 100 karakter/);
   assert.match(emptyMarkup, /<button[^>]*type="submit"[^>]*>Cari<\/button>/);
@@ -157,6 +179,93 @@ test("NotesSearchForm aksesibel: label, role search, batas 100, penghitung, vali
   for (const tag of interactiveTags) {
     assert.match(tag, /focus-visible:ring-2/);
   }
+});
+
+test("NotesSearchForm memvalidasi code point saat input berubah: 100 emoji utuh dan paste >100 ditolak inline tanpa request", async () => {
+  const requested = [];
+  const controller = createNotesController({
+    fetchNotes: async ({ q }) => {
+      requested.push(q);
+      return [];
+    },
+  });
+  await controller.activateUser("user-1");
+  assert.deepEqual(requested, [undefined]);
+
+  let pendingSubmit = null;
+  const renderForm = () =>
+    NotesSearchForm({
+      value: controller.getState().input,
+      onChange: (value) => controller.setInput(value),
+      onSubmit: () => {
+        pendingSubmit = controller.submitSearch(controller.getState().input);
+      },
+      onClear: () => {
+        pendingSubmit = controller.clearSearch();
+      },
+      validationError: controller.getState().validationError,
+      submitting: controller.getState().phase === "loading",
+    });
+  const inputOf = (tree) =>
+    findHostElement(tree, (element) => element.type === "input");
+  const formOf = (tree) =>
+    findHostElement(tree, (element) => element.type === "form");
+
+  const input = inputOf(renderForm());
+  assert.ok(input);
+  assert.equal(input.props.maxLength, undefined);
+  assert.equal(input.props.autoComplete, "off");
+
+  const emoji100 = "😀".repeat(100);
+  input.props.onChange({ target: { value: emoji100 } });
+  assert.equal(controller.getState().input, emoji100);
+  assert.equal(Array.from(controller.getState().input).length, 100);
+  assert.equal(controller.getState().validationError, null);
+
+  let prevented = false;
+  const validForm = formOf(renderForm());
+  assert.ok(validForm);
+  validForm.props.onSubmit({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.ok(pendingSubmit);
+  await pendingSubmit;
+  assert.deepEqual(requested, [undefined, emoji100]);
+  assert.equal(controller.getState().phase, "search-empty");
+
+  const tooLong = "x".repeat(101);
+  inputOf(renderForm()).props.onChange({ target: { value: tooLong } });
+  assert.equal(controller.getState().input, tooLong);
+  assert.match(controller.getState().validationError ?? "", /100/);
+  const invalidMarkup = renderToStaticMarkup(renderForm());
+  assert.doesNotMatch(invalidMarkup, /maxlength=/i);
+  assert.match(invalidMarkup, /aria-invalid="true"/);
+  assert.match(invalidMarkup, /role="alert"/);
+  assert.match(invalidMarkup, /Kata kunci pencarian maksimal 100 karakter\./);
+
+  const callsBeforeRejectedSubmit = requested.length;
+  formOf(renderForm()).props.onSubmit({ preventDefault: () => {} });
+  assert.ok(pendingSubmit);
+  await pendingSubmit;
+  assert.equal(requested.length, callsBeforeRejectedSubmit);
+  assert.equal(controller.getState().input, tooLong);
+
+  const emojiTooLong = "😀".repeat(101);
+  inputOf(renderForm()).props.onChange({ target: { value: emojiTooLong } });
+  assert.equal(controller.getState().input, emojiTooLong);
+  assert.match(controller.getState().validationError ?? "", /100/);
+  formOf(renderForm()).props.onSubmit({ preventDefault: () => {} });
+  assert.ok(pendingSubmit);
+  await pendingSubmit;
+  assert.equal(requested.length, callsBeforeRejectedSubmit);
+
+  inputOf(renderForm()).props.onChange({
+    target: { value: "😀".repeat(100) },
+  });
+  assert.equal(controller.getState().validationError, null);
 });
 
 test("NotesResultsRegion guard-check: aria-busy true, status Memeriksa sesi..., tanpa kartu", () => {

@@ -1,4 +1,5 @@
 import type { Note } from "../api/types.ts";
+import { validateSearchQuery } from "./search.ts";
 
 export type NotesPhase =
   | "guard-check"
@@ -78,7 +79,7 @@ export function notesReducer(state: NotesState, action: NotesAction): NotesState
       return {
         ...state,
         input: action.value,
-        validationError: null,
+        validationError: validateSearchQuery(action.value),
       };
     case "VALIDATION_ERROR":
       return {

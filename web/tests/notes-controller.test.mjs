@@ -154,6 +154,17 @@ test("q lebih dari 100 karakter ditolak dengan validasi inline tanpa mengirim pe
   assert.equal(controller.getState().validationError, null);
   await controller.submitSearch("x".repeat(100));
   assert.equal(calls, 2);
+
+  // Validasi juga berjalan saat input berubah, tanpa menunggu submit.
+  controller.setInput("x".repeat(101));
+  assert.equal(controller.getState().input.length, 101);
+  assert.match(controller.getState().validationError ?? "", /100/);
+  controller.setInput("😀".repeat(100));
+  assert.equal(controller.getState().input, "😀".repeat(100));
+  assert.equal(controller.getState().validationError, null);
+  controller.setInput("😀".repeat(101));
+  assert.equal(controller.getState().input, "😀".repeat(101));
+  assert.match(controller.getState().validationError ?? "", /100/);
 });
 
 test("state loading: aria-state bersih, submit ganda diabaikan, indikator hilang setelah respons", async () => {

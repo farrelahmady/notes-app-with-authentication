@@ -65,7 +65,6 @@ export function NotesSearchForm({
             value={value}
             onChange={(event) => onChange(event.target.value)}
             autoComplete="off"
-            maxLength={NOTES_SEARCH_MAX_LENGTH}
             placeholder="Cari di judul dan isi..."
             aria-invalid={validationError ? "true" : undefined}
             aria-describedby={describedBy}
