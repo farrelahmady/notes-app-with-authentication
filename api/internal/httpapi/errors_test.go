@@ -52,6 +52,13 @@ func TestWriteErrorContract(t *testing.T) {
 			hasDetails: true,
 		},
 		{
+			name:    "invalid credentials",
+			apiErr:  InvalidCredentials(),
+			status:  http.StatusUnauthorized,
+			code:    "INVALID_CREDENTIALS",
+			message: "Invalid email or password.",
+		},
+		{
 			name:    "unauthenticated",
 			apiErr:  Unauthenticated(),
 			status:  http.StatusUnauthorized,

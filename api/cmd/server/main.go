@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"peo.local/app/internal/app"
+	"peo.local/app/internal/config"
 	"peo.local/app/internal/migrate"
 	"peo.local/app/internal/store"
 )
@@ -17,6 +18,10 @@ func main() {
 	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
 		log.Fatal("DATABASE_URL is required")
+	}
+	sessionConfig, err := config.LoadSessionConfig()
+	if err != nil {
+		log.Fatalf("load session config: %v", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -28,7 +33,7 @@ func main() {
 	}
 	defer db.Close()
 
-	r := app.NewRouter(store.New(db))
+	r := app.NewRouterWithConfig(store.New(db), sessionConfig)
 	port := os.Getenv("API_PORT")
 	if port == "" {
 		port = "8080"

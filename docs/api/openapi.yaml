@@ -64,13 +64,72 @@ paths:
           $ref: '#/components/responses/Conflict'
         "500":
           $ref: '#/components/responses/InternalServerError'
+  /auth/login:
+    post:
+      operationId: loginUser
+      summary: Log in with email and password
+      description: >-
+        Public login endpoint. Normalizes the email (trim and lowercase),
+        validates the request strictly, verifies the Argon2id password hash,
+        and creates a new opaque server-side session. A successful login
+        returns only id and email in the body and sets the session cookie after
+        the session row is persisted. Unknown emails and wrong passwords return
+        the same generic 401 INVALID_CREDENTIALS response without setting a
+        cookie or creating a session. Request bodies are limited to 16 KiB and
+        must be a single JSON object with no unknown fields.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        "200":
+          description: >-
+            Login succeeded (200). The response contains only id and normalized
+            email with meta.requestId, sets exactly one Set-Cookie header for
+            the session cookie, and never returns the session token, password,
+            or password hash in the body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/InvalidCredentials'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
 components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: session
+      description: >-
+        Opaque server-side session token carried in the HttpOnly session
+        cookie. PostgreSQL stores only the SHA-256 digest of the token.
   headers:
     CacheControlNoStore:
       description: Authentication responses must not be cached.
       schema:
         type: string
         enum: [no-store]
+    SessionCookie:
+      description: >-
+        Session cookie set only after a successful login and session insert.
+        Format: session=<opaque token>; Path=/; HttpOnly; SameSite=Lax;
+        Max-Age=<floor of SESSION_TTL in seconds>; Expires=<session expiry>;
+        Secure only when COOKIE_SECURE=true. No Domain attribute is set and the
+        token value is never returned in the response body.
+      schema:
+        type: string
   schemas:
     ErrorDetail:
       type: object
@@ -96,7 +155,7 @@ components:
           type: string
           description: >-
             Stable machine-readable error code (for example VALIDATION_ERROR,
-            EMAIL_ALREADY_EXISTS, INTERNAL_ERROR).
+            INVALID_CREDENTIALS, EMAIL_ALREADY_EXISTS, INTERNAL_ERROR).
         message:
           type: string
           description: Human-readable error message.
@@ -168,6 +227,35 @@ components:
           $ref: '#/components/schemas/UserPublic'
         meta:
           $ref: '#/components/schemas/ResponseMeta'
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: >-
+            Email address. Surrounding whitespace is trimmed and the address is
+            lowercased before validation and lookup.
+        password:
+          type: string
+          minLength: 8
+          maxLength: 1024
+          writeOnly: true
+          description: >-
+            Password of 8 to 1024 Unicode characters and at most 4096 bytes. It
+            is not trimmed and is never returned, logged, or stored in plaintext.
+    LoginResponse:
+      type: object
+      required: [data, meta]
+      additionalProperties: false
+      properties:
+        data:
+          $ref: '#/components/schemas/UserPublic'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
   responses:
     BadRequest:
       description: >-
@@ -194,6 +282,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
+    InvalidCredentials:
+      description: >-
+        Invalid credentials (401 INVALID_CREDENTIALS). Unknown email and wrong
+        password both return the same code and message with no details, no
+        Set-Cookie header, and no new session.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     Conflict:
       description: Email is already registered (409 EMAIL_ALREADY_EXISTS). Duplicate checks are case-insensitive and ignore surrounding whitespace.
       headers:

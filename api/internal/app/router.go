@@ -8,17 +8,34 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"peo.local/app/internal/auth"
+	"peo.local/app/internal/config"
 	"peo.local/app/internal/httpapi"
 )
 
 // NewRouter builds the application chi router with shared middleware and all
-// public API routes.
+// public API routes, loading session cookie and TTL configuration from the
+// process environment. Invalid session configuration falls back to defaults;
+// the server entrypoint validates configuration before calling this function.
 func NewRouter(users auth.UserRepository) chi.Router {
+	cfg, err := config.LoadSessionConfig()
+	if err != nil {
+		cfg = config.SessionConfig{
+			TTL:          config.DefaultSessionTTL,
+			CookieSecure: config.DefaultCookieSecure,
+		}
+	}
+	return NewRouterWithConfig(users, cfg)
+}
+
+// NewRouterWithConfig builds the application chi router with an explicit
+// session configuration.
+func NewRouterWithConfig(users auth.UserRepository, cfg config.SessionConfig) chi.Router {
 	r := httpapi.NewRouter()
 
 	r.Get("/api/v1/health", healthHandler)
-	authHandler := auth.NewHandler(auth.NewService(users))
+	authHandler := auth.NewHandler(auth.NewService(users, auth.WithSessionConfig(cfg)))
 	r.Post("/api/v1/auth/register", authHandler.Register)
+	r.Post("/api/v1/auth/login", authHandler.Login)
 
 	return r
 }

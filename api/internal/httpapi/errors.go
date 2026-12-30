@@ -13,6 +13,7 @@ import (
 // Stable machine-readable error codes from the API contract.
 const (
 	CodeValidationError    = "VALIDATION_ERROR"
+	CodeInvalidCredentials = "INVALID_CREDENTIALS"
 	CodeUnauthenticated    = "unauthenticated"
 	CodeNotFound           = "not_found"
 	CodeEmailAlreadyExists = "EMAIL_ALREADY_EXISTS"
@@ -24,12 +25,13 @@ const (
 
 // Canonical error messages from the API contract.
 const (
-	MessageValidationError  = "Validation failed."
-	MessageUnauthenticated  = "Authentication is required."
-	MessageNotFound         = "Resource not found."
-	MessageConflict         = "Email is already registered."
-	MessageInternalError    = "Internal server error."
-	MessageMethodNotAllowed = "Method not allowed."
+	MessageValidationError    = "Validation failed."
+	MessageInvalidCredentials = "Invalid email or password."
+	MessageUnauthenticated    = "Authentication is required."
+	MessageNotFound           = "Resource not found."
+	MessageConflict           = "Email is already registered."
+	MessageInternalError      = "Internal server error."
+	MessageMethodNotAllowed   = "Method not allowed."
 )
 
 // ErrorDetail describes a single validation failure without echoing input
@@ -96,6 +98,17 @@ func Validation(details []ErrorDetail) *APIError {
 		Code:    CodeValidationError,
 		Message: MessageValidationError,
 		Details: copied,
+	}
+}
+
+// InvalidCredentials returns the generic 401 INVALID_CREDENTIALS error used by
+// login. Unknown emails and wrong passwords intentionally produce the same
+// code and message with no details.
+func InvalidCredentials() *APIError {
+	return &APIError{
+		Status:  http.StatusUnauthorized,
+		Code:    CodeInvalidCredentials,
+		Message: MessageInvalidCredentials,
 	}
 }
 
