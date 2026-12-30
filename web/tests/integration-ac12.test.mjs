@@ -282,7 +282,7 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
   });
   const markup = renderToStaticMarkup(layoutElement);
   assert.match(markup, /guard@example\.com/);
-  assert.match(markup, /Catatan Anda/);
+  assert.match(markup, /Catatan Saya/);
   assert.match(markup, />Keluar</);
 
   const scenarios = [
@@ -677,7 +677,7 @@ test("AC-12 integrasi cookie forwarding browser credentials -> BFF proxy -> midd
   });
   const markup = renderToStaticMarkup(layoutElement);
   assert.match(markup, /cookie@example\.com/);
-  assert.match(markup, /Catatan Anda/);
+  assert.match(markup, /Catatan Saya/);
   assert.equal(captured.length, 3);
   assert.equal(
     new Headers(captured[2].init.headers).get("cookie"),

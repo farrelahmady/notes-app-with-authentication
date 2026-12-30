@@ -23,7 +23,7 @@ export function ProtectedShell({ children }: ProtectedShellProps) {
   return (
     <div className="flex min-h-dvh w-full min-w-0 flex-col overflow-x-hidden bg-slate-50">
       <header className="w-full min-w-0 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+        <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="break-words text-base font-semibold tracking-tight text-slate-900">
               Catatan
@@ -35,7 +35,7 @@ export function ProtectedShell({ children }: ProtectedShellProps) {
           <LogoutButton className="sm:w-auto" />
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-5xl min-w-0 flex-1 flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto flex w-full max-w-5xl min-w-0 flex-1 flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         {children ?? (
           <section
             aria-labelledby="notes-placeholder-heading"

@@ -114,7 +114,7 @@ test("halaman /notes merender shell terproteksi dan tidak merender konten saat u
   );
   assert.match(markup, /ada@example\.com/);
   assert.match(markup, />Keluar</);
-  assert.match(markup, /Catatan Anda/);
+  assert.match(markup, /Catatan Saya/);
 
   const empty = renderToStaticMarkup(
     React.createElement(

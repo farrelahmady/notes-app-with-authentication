@@ -1,0 +1,82 @@
+# Halaman `/notes`: Daftar dan Pencarian Catatan
+
+Route `/notes` tetap berada di bawah guard berlapis yang sudah ada: middleware
+`/notes` memverifikasi sesi lebih dulu, `app/(protected)/layout.tsx` melakukan
+verifikasi ulang server-side, dan `SessionProvider` tidak merender children saat
+user kosong. Halaman tidak menambah mekanisme autentikasi baru.
+
+## Transport dan data
+
+- `lib/api/notes.ts` adalah satu-satunya adapter data catatan. `listNotes`
+  memanggil `apiRequest` dengan method `GET`, path `/notes`, dan `authMode:
+  "session"` sehingga cookie sesi, `credentials: "include"`, `cache: "no-store"`,
+  dan penanganan 401 terpusat dipakai ulang.
+- Parameter `q` di-trim sebelum dikirim; nilai kosong atau hanya spasi tidak
+  menghasilkan parameter query. Batas 100 karakter dihitung dalam Unicode code
+  point agar selaras dengan kontrak OpenAPI `GET /api/v1/notes`.
+- Respons sukses divalidasi ketat terhadap bentuk `Note`. Payload rusak menjadi
+  error aman, bukan data kosong atau data fabrikasi. Daftar dari API dirender
+  apa adanya tanpa filter client-side; pencarian selalu server-side.
+
+## State machine dan controller
+
+`lib/notes/notes-state.ts` mendefinisikan satu state machine dengan fase
+`guard-check`, `loading`, `list`, `empty`, `search-empty`, `error`, dan
+`unauthorized`. Setiap aksi async membawa `requestId`; reducer mengabaikan hasil
+yang bukan milik permintaan terbaru.
+
+`lib/notes/notes-controller.ts` mengorkestrasi efek samping:
+
+- `activateUser(userId)` mereset state pengguna lalu memuat daftar tanpa `q`.
+- `deactivateUser()` membatalkan request berjalan dan mereset daftar, `q`, error,
+  loading, dan input (dipakai saat logout atau pergantian pengguna).
+- `submitSearch(rawInput)` mengabaikan submit ganda selama loading, menolak
+  input lebih dari 100 karakter dengan validasi inline tanpa request, lalu
+  mengirim `q` hasil trim (atau tanpa `q` bila kosong).
+- `clearSearch()` mengosongkan input dan memuat ulang daftar lengkap.
+- `retry()` mengulang permintaan dengan parameter terakhir (`lastQuery`).
+- Request baru membatalkan request sebelumnya; respons lama yang datang
+  terlambat diabaikan karena `requestId`/identitas pengguna tidak cocok.
+- Respons 401 memetakan ke fase `unauthorized`: daftar, `q`, dan error
+  dibersihkan. Klien API sudah memicu event `session-expired` sehingga
+  `SessionProvider` membersihkan sesi dan mengarahkan ke login; setelah login
+  ulang halaman memuat data pengguna aktif dari awal.
+- Error non-401 dipetakan ke pesan aman (tanpa HTML/stack trace/detail internal)
+  dan mengosongkan daftar lama. Status 400 menandai `refocusSearch` untuk aksi
+  "Ubah pencarian".
+
+`NotesPageContent` membuat satu controller per mount, berlangganan lewat
+`useSyncExternalStore`, dan meneruskan sinyal abort dari `SessionProvider`
+(`getSignal`). Tidak ada data catatan yang disimpan di browser storage.
+
+## Komponen UI
+
+- `NotesPageHeader`: `h1` "Catatan Saya" dan tautan "Buat catatan" ke
+  `/notes/new`.
+- `NotesSearchForm`: form `role="search"`, label terlihat "Cari catatan", input
+  `maxLength=100` dengan `autocomplete="off"`, tombol Cari yang nonaktif selama
+  loading, tombol "Hapus pencarian" saat input berisi, helper/penghitung, dan
+  validasi inline.
+- `NotesResultsRegion`: landmark `section` berlabel "Hasil catatan" dengan
+  `aria-busy` saat guard-check/loading dan `aria-live="polite"`; hanya satu state
+  yang dirender (guard-check, loading, daftar, kosong, hasil pencarian kosong,
+  error, atau kosong untuk unauthorized).
+- `StatePanel`: panel bersama untuk state kosong, hasil pencarian kosong, dan
+  error (`role="alert"`).
+- Kartu catatan memakai daftar semantik, judul sebagai tautan nyata ke
+  `/notes/<id>`, cuplikan maksimal tiga baris dengan `overflow-wrap:anywhere`,
+  metadata `Diperbarui` bila timestamp valid, dan tautan detail dengan nama
+  aksesibel `Lihat detail: <judul>`.
+- Grid responsif satu kolom, dua kolom mulai `md`, tiga kolom mulai `xl`,
+  dengan `min-w-0` dan tanpa lebar piksel tetap.
+
+## Pengujian
+
+- `web/tests/notes-api.test.mjs`: URL/method/query/credentials, parsing ketat,
+  tanpa filter client-side, 401 event.
+- `web/tests/notes-controller.test.mjs`: validasi 100 karakter, state matrix,
+  loading/submit ganda, error + retry parameter terakhir, stale response,
+  pergantian pengguna, 401 cleanup + redirect + login ulang.
+- `web/tests/notes-components.test.mjs`: SSR semua state, aksesibilitas, label,
+  `aria-busy`/`aria-live`/`role=alert`, tautan nyata, layout responsif, dan audit
+  source tanpa storage/console/raw fetch.
