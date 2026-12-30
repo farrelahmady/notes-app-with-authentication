@@ -106,6 +106,72 @@ paths:
           $ref: '#/components/responses/InvalidCredentials'
         "500":
           $ref: '#/components/responses/InternalServerError'
+  /auth/session:
+    get:
+      operationId: getSession
+      summary: Get the authenticated user's session status
+      description: >-
+        Protected endpoint. Requires the HttpOnly session cookie issued by
+        login. Validates the opaque token against active server-side sessions
+        and returns only the public user projection (id and email) for the
+        session owner. Identity is derived solely from the server-side session;
+        query, header, path, or body values cannot select another user.
+        Missing, empty, malformed, unknown, revoked, and expired sessions all
+        return the same generic 401 UNAUTHORIZED envelope. The response never
+        includes passwords, password hashes, session tokens, token hashes, or
+        cookie values.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: >-
+            Active session (200). Contains only the session owner's id and
+            normalized email with meta.requestId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+  /auth/logout:
+    post:
+      operationId: logoutUser
+      summary: Log out the current session
+      description: >-
+        Protected endpoint. Requires an active session cookie. Revokes only
+        the current session row scoped to the session id and user id from the
+        authenticated principal; other sessions of the same user and sessions
+        of other users remain active. A row already removed by a concurrent
+        request is treated idempotently. On success returns 200 with data:null
+        and sends a Set-Cookie header that clears the session cookie. On
+        failure no success is claimed and no clearing cookie is sent.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: >-
+            Logout succeeded (200). Deletes only the caller's current session,
+            returns data:null with meta.requestId, and clears the session
+            cookie with the same name, Path, and Domain as login. The response
+            never contains a session token or token hash.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/ClearSessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
 components:
   securitySchemes:
     cookieAuth:
@@ -128,6 +194,15 @@ components:
         Max-Age=<floor of SESSION_TTL in seconds>; Expires=<session expiry>;
         Secure only when COOKIE_SECURE=true. No Domain attribute is set and the
         token value is never returned in the response body.
+      schema:
+        type: string
+    ClearSessionCookie:
+      description: >-
+        Expired session cookie sent on successful logout. Format:
+        session=; Path=/; Max-Age=0; Expires=<past UTC time>; HttpOnly;
+        SameSite=Lax; Secure only when the request is HTTPS or
+        COOKIE_SECURE=true. No Domain attribute is set, matching the login
+        cookie, and the value is empty.
       schema:
         type: string
   schemas:
@@ -155,7 +230,8 @@ components:
           type: string
           description: >-
             Stable machine-readable error code (for example VALIDATION_ERROR,
-            INVALID_CREDENTIALS, EMAIL_ALREADY_EXISTS, INTERNAL_ERROR).
+            INVALID_CREDENTIALS, UNAUTHORIZED, EMAIL_ALREADY_EXISTS,
+            INTERNAL_ERROR).
         message:
           type: string
           description: Human-readable error message.
@@ -256,6 +332,25 @@ components:
           $ref: '#/components/schemas/UserPublic'
         meta:
           $ref: '#/components/schemas/ResponseMeta'
+    SessionResponse:
+      type: object
+      required: [data, meta]
+      additionalProperties: false
+      properties:
+        data:
+          $ref: '#/components/schemas/UserPublic'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    LogoutResponse:
+      type: object
+      required: [data, meta]
+      additionalProperties: false
+      properties:
+        data:
+          type: "null"
+          description: Logout has no payload; data is always null.
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
   responses:
     BadRequest:
       description: >-
@@ -271,7 +366,14 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
-      description: Authentication is required (401 unauthenticated). Missing and invalid sessions produce the same response.
+      description: >-
+        Authentication is required (401 UNAUTHORIZED). Missing, empty,
+        malformed, unknown, revoked, and expired sessions all produce the
+        identical envelope with code UNAUTHORIZED, message "Authentication
+        required", matching requestId, and no details.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
       content:
         application/json:
           schema:

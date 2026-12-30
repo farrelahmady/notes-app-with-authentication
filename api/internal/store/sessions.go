@@ -20,6 +20,10 @@ const selectActiveSessionByTokenHashSQL = `
 	JOIN users u ON u.id = s.user_id
 	WHERE s.token_hash = $1 AND s.expires_at > $2`
 
+const deleteSessionByIDForUserSQL = `
+	DELETE FROM sessions
+	WHERE id = $1 AND user_id = $2`
+
 // CreateSession stores a session for userID with the supplied 32-byte SHA-256
 // token digest and expiry time. The digest is persisted as lowercase hex in
 // the TEXT token_hash column; callers must pass the digest, never the raw
@@ -84,4 +88,15 @@ func (s *Store) FindActiveByTokenHash(
 		return Session{}, ErrInternal
 	}
 	return session, nil
+}
+
+// DeleteByIDForUser revokes exactly one session identified by sessionID and
+// owned by userID. Deleting a row that is already gone is treated as an
+// idempotent success so logout can tolerate a concurrent revocation race. Any
+// database failure returns ErrInternal.
+func (s *Store) DeleteByIDForUser(ctx context.Context, sessionID, userID int64) error {
+	if _, err := s.db.ExecContext(ctx, deleteSessionByIDForUserSQL, sessionID, userID); err != nil {
+		return ErrInternal
+	}
+	return nil
 }

@@ -28,14 +28,23 @@ func NewRouter(users auth.UserRepository) chi.Router {
 }
 
 // NewRouterWithConfig builds the application chi router with an explicit
-// session configuration.
+// session configuration. Public auth routes remain outside RequireSession;
+// protected auth routes are registered on a dedicated chi group.
 func NewRouterWithConfig(users auth.UserRepository, cfg config.SessionConfig) chi.Router {
 	r := httpapi.NewRouter()
 
 	r.Get("/api/v1/health", healthHandler)
-	authHandler := auth.NewHandler(auth.NewService(users, auth.WithSessionConfig(cfg)))
+	service := auth.NewService(users, auth.WithSessionConfig(cfg))
+	authHandler := auth.NewHandler(service)
 	r.Post("/api/v1/auth/register", authHandler.Register)
 	r.Post("/api/v1/auth/login", authHandler.Login)
+
+	sessions, _ := users.(auth.ActiveSessionRepository)
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireSession(sessions))
+		r.Get("/api/v1/auth/session", authHandler.Session)
+		r.Post("/api/v1/auth/logout", authHandler.Logout)
+	})
 
 	return r
 }

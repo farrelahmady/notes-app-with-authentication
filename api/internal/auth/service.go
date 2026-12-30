@@ -75,6 +75,22 @@ func WithUserFinder(finder UserFinder) ServiceOption {
 	}
 }
 
+// WithPublicUserFinder overrides the public user projection repository
+// detected from the user repository.
+func WithPublicUserFinder(finder PublicUserFinder) ServiceOption {
+	return func(s *Service) {
+		s.publicUsers = finder
+	}
+}
+
+// WithSessionRevoker overrides the session revocation repository detected from
+// the user repository.
+func WithSessionRevoker(revoker SessionRevoker) ServiceOption {
+	return func(s *Service) {
+		s.sessionRevoker = revoker
+	}
+}
+
 var (
 	dummyHashOnce sync.Once
 	dummyHash     string
@@ -94,12 +110,14 @@ func dummyPasswordHash() (string, error) {
 // Service orchestrates credential validation, Argon2id hashing/verification,
 // and user/session persistence for authentication endpoints.
 type Service struct {
-	users         UserRepository
-	finder        UserFinder
-	sessions      SessionRepository
-	sessionConfig config.SessionConfig
-	dummyHash     string
-	dummyHashErr  error
+	users          UserRepository
+	finder         UserFinder
+	publicUsers    PublicUserFinder
+	sessions       SessionRepository
+	sessionRevoker SessionRevoker
+	sessionConfig  config.SessionConfig
+	dummyHash      string
+	dummyHashErr   error
 }
 
 // NewService returns an auth Service backed by users. When users also
@@ -121,6 +139,12 @@ func NewService(users UserRepository, options ...ServiceOption) *Service {
 	}
 	if sessions, ok := users.(SessionRepository); ok {
 		service.sessions = sessions
+	}
+	if publicUsers, ok := users.(PublicUserFinder); ok {
+		service.publicUsers = publicUsers
+	}
+	if sessionRevoker, ok := users.(SessionRevoker); ok {
+		service.sessionRevoker = sessionRevoker
 	}
 	for _, option := range options {
 		if option != nil {
@@ -242,4 +266,38 @@ func (s *Service) verifyDummyPassword(rawPassword string) error {
 	}
 	_, err := password.Verify(rawPassword, s.dummyHash)
 	return err
+}
+
+// SessionUser returns the public projection (id and email) for the
+// authenticated user. A missing user record caused by data inconsistency maps
+// to the same generic 401 as an invalid session; unexpected database failures
+// map to a generic 500.
+func (s *Service) SessionUser(ctx context.Context, userID int64) (UserPublic, *httpapi.APIError) {
+	if s == nil || s.publicUsers == nil {
+		return UserPublic{}, httpapi.Internal(errors.New("auth public user repository is not configured"))
+	}
+	user, err := s.publicUsers.GetPublicUserByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, store.ErrUserNotFound) {
+			return UserPublic{}, httpapi.Unauthenticated()
+		}
+		return UserPublic{}, httpapi.Internal(err)
+	}
+	return UserPublic{
+		ID:    strconv.FormatInt(user.ID, 10),
+		Email: user.Email,
+	}, nil
+}
+
+// Logout revokes only the current session identified by the authenticated
+// principal. A concurrent deletion is idempotent; any database failure maps to
+// a generic 500 so the caller never claims logout succeeded.
+func (s *Service) Logout(ctx context.Context, sessionID, userID int64) *httpapi.APIError {
+	if s == nil || s.sessionRevoker == nil {
+		return httpapi.Internal(errors.New("auth session revoker is not configured"))
+	}
+	if err := s.sessionRevoker.DeleteByIDForUser(ctx, sessionID, userID); err != nil {
+		return httpapi.Internal(err)
+	}
+	return nil
 }

@@ -23,6 +23,7 @@ const MaxSessionTokenLength = 512
 func RequireSession(sessions ActiveSessionRepository) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
 			token, ok := sessionTokenFromRequest(r)
 			if !ok {
 				httpapi.WriteError(w, r, httpapi.Unauthenticated())
