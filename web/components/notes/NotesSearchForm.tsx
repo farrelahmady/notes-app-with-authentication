@@ -69,7 +69,7 @@ export function NotesSearchForm({
             placeholder="Cari di judul dan isi..."
             aria-invalid={validationError ? "true" : undefined}
             aria-describedby={describedBy}
-            className={`min-h-[44px] w-full min-w-0 rounded-md border bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 ${
+            className={`min-h-[44px] w-full min-w-0 flex-1 rounded-md border bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 ${
               validationError ? "border-red-500" : "border-slate-300"
             }`}
           />

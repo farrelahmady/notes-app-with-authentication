@@ -237,7 +237,7 @@ export function NoteForm({
           disabled={isDisabled}
           aria-invalid={effectiveFieldErrors.content ? "true" : undefined}
           aria-describedby={contentDescribedBy}
-          className={`min-h-40 ${FIELD_CLASS}${
+          className={`min-h-40 resize-y ${FIELD_CLASS}${
             effectiveFieldErrors.content
               ? " border-red-500"
               : " border-slate-300"

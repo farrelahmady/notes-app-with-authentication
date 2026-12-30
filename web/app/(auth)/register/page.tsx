@@ -58,7 +58,7 @@ export default async function RegisterPage({
         Sudah punya akun?{" "}
         <Link
           href={buildLoginUrl({ next: access.next })}
-          className="rounded-sm font-medium text-slate-900 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+          className="inline-flex min-h-[44px] min-w-0 items-center break-words rounded-sm font-medium text-slate-900 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
         >
           Masuk
         </Link>

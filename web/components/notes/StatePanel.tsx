@@ -35,7 +35,7 @@ export function StatePanel({
     >
       <h2
         id={headingId}
-        className={`min-w-0 break-words text-lg font-semibold tracking-tight ${
+        className={`min-w-0 break-words text-lg font-semibold tracking-tight [overflow-wrap:anywhere] ${
           isAlert ? "text-red-900" : "text-slate-900"
         }`}
       >

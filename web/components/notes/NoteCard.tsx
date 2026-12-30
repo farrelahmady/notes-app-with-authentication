@@ -45,7 +45,7 @@ export function NoteCard({ note, query }: NoteCardProps) {
   return (
     <li className="min-w-0">
       <article className="flex h-full min-w-0 flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <h2 className="min-w-0 break-words text-lg font-semibold tracking-tight text-slate-900">
+        <h2 className="min-w-0 break-words text-lg font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere]">
           <Link href={detailHref} className={TITLE_LINK_CLASS}>
             {note.title}
           </Link>

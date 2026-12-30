@@ -158,7 +158,7 @@ export function ConfirmDeleteDialog({
         aria-describedby={error ? `${descriptionId} ${errorId}` : descriptionId}
         aria-busy={pending ? "true" : undefined}
         tabIndex={-1}
-        className="flex w-full min-w-0 max-w-md flex-col gap-4 rounded-lg border border-slate-200 bg-white p-4 shadow-xl focus:outline-none sm:p-6"
+        className="flex max-h-[calc(100dvh-2rem)] w-full min-w-0 max-w-md flex-col gap-4 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white p-4 shadow-xl focus:outline-none sm:p-6"
       >
         <div className="flex min-w-0 flex-col gap-1.5">
           <h2

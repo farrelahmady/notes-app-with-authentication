@@ -118,9 +118,9 @@ export function NotesResultsRegion({
             </button>
           }
         >
-          <p className="min-w-0 break-words text-sm text-slate-700">
+          <p className="min-w-0 break-words text-sm text-slate-700 [overflow-wrap:anywhere]">
             Tidak ada catatan yang cocok dengan kata kunci{" "}
-            <span className="font-medium text-slate-900">
+            <span className="min-w-0 break-words font-medium text-slate-900 [overflow-wrap:anywhere]">
               &ldquo;{state.activeQuery ?? ""}&rdquo;
             </span>
             .
