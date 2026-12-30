@@ -85,9 +85,12 @@ komponen; perilaku guard route tidak diubah.
 
 ## Keamanan token, session id, dan password
 
-- Tidak ada `localStorage`, `sessionStorage`, `document.cookie`, `window.location`,
+- Tidak ada `localStorage`, `sessionStorage`, `document.cookie`,
   header `Authorization`/`Bearer`, atau `console.log/info/warn/error` pada seluruh source
   frontend produksi (`app/`, `components/`, `lib/`, `middleware.ts`), diaudit otomatis.
+  Satu-satunya akses location adalah helper terpusat
+  `lib/auth/browser-navigation.ts` yang dipakai untuk navigasi penuh saat sesi
+  berakhir/logout (lihat `docs/technical-design/frontend-session-guard.md`).
 - Cookie sesi tetap HttpOnly/SameSite=Lax dari backend; browser hanya mengandalkan
   `credentials: "include"` pada klien `/api/v1`, proxy meneruskan `Cookie`/`Set-Cookie`
   tanpa logging, dan server guard/middleware meneruskan header `Cookie` request.

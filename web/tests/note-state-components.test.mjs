@@ -23,10 +23,10 @@ function render(Component, props) {
 test("NoteNotFoundState generik untuk semua 404 tanpa data catatan atau aksi mutasi", () => {
   const markup = render(NoteNotFoundState, {});
   assert.match(markup, /Catatan tidak ditemukan/);
-  assert.match(markup, /tidak tersedia|sudah dihapus/);
+  assert.match(markup, /Catatan yang Anda cari tidak tersedia\./);
   assert.match(
     markup,
-    /<a[^>]*href="\/notes"[^>]*>Kembali ke daftar<\/a>/,
+    /<a[^>]*href="\/notes"[^>]*>Kembali ke daftar catatan<\/a>/,
   );
   assert.match(markup, /min-h-\[44px\]/);
   assert.match(markup, /focus-visible:ring-2/);

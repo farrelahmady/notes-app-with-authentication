@@ -265,7 +265,7 @@ test("controller 404 generik: data dan error dibersihkan, markup identik tanpa a
   });
   assert.equal(markupA, markupB);
   assert.match(markupA, /Catatan tidak ditemukan/);
-  assert.match(markupA, /href="\/notes\?q=cari"[^>]*>Kembali ke daftar<\/a>/);
+  assert.match(markupA, /href="\/notes\?q=cari"[^>]*>Kembali ke daftar catatan<\/a>/);
   assert.doesNotMatch(markupA, /Ubah|Hapus|<button|<form/);
   assert.doesNotMatch(markupA, /<time\b|Dibuat|Diperbarui|user_id|pemilik/i);
   assert.doesNotMatch(
@@ -316,12 +316,12 @@ test("401 halaman detail memicu session-expired dan redirect login dengan path s
     assert.equal(state.error?.kind, "unauthorized");
     assert.equal(
       state.error?.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
     );
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "session_expired");
+    assert.equal(destination.searchParams.get("reason"), "expired");
     assert.equal(destination.searchParams.get("next"), "/notes/42?q=halo");
     assert.equal(render(NoteDetailView, { state }), "");
   } finally {
@@ -605,7 +605,7 @@ test("delete 404 menjadi state tidak ditemukan generik setelah dialog ditutup; d
     assert.equal(unauthorizedOutcome.kind, "unauthorized");
     assert.equal(
       unauthorizedOutcome.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
     );
     const unauthorizedState = unauthorizedController.getState();
     assert.equal(unauthorizedState.phase, "unauthorized");
@@ -1005,6 +1005,6 @@ test("link daftar mempertahankan q ke detail/edit dan helper navigasi meng-encod
   assert.equal(mapped.kind, "unauthorized");
   assert.equal(
     mapped.loginUrl,
-    "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session_expired",
+    "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
   );
 });

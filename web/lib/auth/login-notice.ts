@@ -26,6 +26,11 @@ const LOGIN_NOTICES: Record<LoginReason, Omit<LoginNotice, "kind">> = {
     tone: "success",
     role: "status",
   },
+  expired: {
+    message: "Sesi Anda telah berakhir. Silakan masuk kembali.",
+    tone: "warning",
+    role: "alert",
+  },
   session_expired: {
     message: "Sesi Anda telah berakhir. Silakan masuk kembali.",
     tone: "warning",

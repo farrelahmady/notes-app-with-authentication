@@ -56,8 +56,8 @@ test("resolveLoginNotice memetakan reason/status/flag ke teks tetap dan mengabai
   assert.equal(loggedOut.kind, "logged_out");
   assert.equal(loggedOut.role, "status");
 
-  const fromStatus = resolveLoginNotice({ status: "session_expired" });
-  assert.equal(fromStatus.kind, "session_expired");
+  const fromStatus = resolveLoginNotice({ status: "expired" });
+  assert.equal(fromStatus.kind, "expired");
   assert.equal(fromStatus.role, "alert");
 
   assert.equal(resolveLoginNotice({ reason: "unknown" }), null);
@@ -86,7 +86,7 @@ test("Server Component /login redirect sesi authenticated ke next aman atau /not
     (error) => error.destination === "/notes/7?tab=all",
   );
   assert.equal(captured.length, 1);
-  assert.equal(captured[0].url, "http://api.internal:8080/api/v1/auth/session");
+  assert.equal(captured[0].url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(
     new Headers(captured[0].init.headers).get("cookie"),
     "session=opaque",
@@ -160,7 +160,7 @@ test("Server Component /login memetakan semua notice reason ke teks tetap yang a
   const expectations = [
     { reason: "registered", role: "status", pattern: /Registrasi berhasil\. Silakan masuk/ },
     { reason: "logged_out", role: "status", pattern: /Anda telah keluar\./ },
-    { reason: "session_expired", role: "alert", pattern: /Sesi Anda telah berakhir\./ },
+    { reason: "expired", role: "alert", pattern: /Sesi Anda telah berakhir\./ },
     { reason: "session_required", role: "status", pattern: /Silakan masuk untuk mengakses/ },
     { reason: "session_unavailable", role: "alert", pattern: /Status sesi belum dapat diverifikasi/ },
   ];
@@ -211,7 +211,7 @@ test("Server Component /login menolak sesi 401 sebagai unauthenticated dan tetap
   globalThis.__authTestNavigations = [];
 
   const element = await LoginPage({
-    searchParams: Promise.resolve({ reason: "session_expired" }),
+    searchParams: Promise.resolve({ reason: "expired" }),
   });
   const markup = renderToStaticMarkup(element);
   assert.match(markup, /<form[^>]*novalidate/i);

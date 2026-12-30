@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 export type NoticeTone = "info" | "success" | "warning" | "error";
 
@@ -7,6 +7,9 @@ export interface NoticeBannerProps {
   tone?: NoticeTone;
   role?: "status" | "alert";
   className?: string;
+  id?: string;
+  tabIndex?: number;
+  bannerRef?: Ref<HTMLDivElement>;
 }
 
 const TONE_CLASSES: Record<NoticeTone, string> = {
@@ -25,14 +28,21 @@ export function NoticeBanner({
   tone = "info",
   role,
   className,
+  id,
+  tabIndex,
+  bannerRef,
 }: NoticeBannerProps) {
   const resolvedRole =
     role ?? (tone === "warning" || tone === "error" ? "alert" : "status");
   return (
     <div
+      ref={bannerRef}
+      id={id}
       role={resolvedRole}
       aria-live={resolvedRole === "alert" ? "assertive" : "polite"}
-      className={`w-full break-words rounded-md border px-3 py-2 text-sm ${TONE_CLASSES[tone]}${className ? ` ${className}` : ""}`}
+      aria-atomic="true"
+      tabIndex={tabIndex}
+      className={`w-full min-w-0 break-words rounded-md border px-3 py-2 text-sm ${TONE_CLASSES[tone]}${className ? ` ${className}` : ""}`}
     >
       {children}
     </div>

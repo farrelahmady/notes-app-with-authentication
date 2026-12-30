@@ -42,7 +42,7 @@ test("GET proxy meneruskan query, Cookie, Accept, status, body, Content-Type, da
   };
 
   const request = new Request(
-    "https://app.example/api/v1/auth/session?include=notes&tag=a&tag=b",
+    "https://app.example/api/v1/auth/me?include=notes&tag=a&tag=b",
     {
       method: "GET",
       headers: {
@@ -51,11 +51,11 @@ test("GET proxy meneruskan query, Cookie, Accept, status, body, Content-Type, da
       },
     },
   );
-  const response = await GET(request, context("auth", "session"));
+  const response = await GET(request, context("auth", "me"));
 
   assert.equal(
     captured.url,
-    "http://api.internal:8080/api/v1/auth/session?include=notes&tag=a&tag=b",
+    "http://api.internal:8080/api/v1/auth/me?include=notes&tag=a&tag=b",
   );
   assert.equal(captured.init.method, "GET");
   assert.equal(captured.init.cache, "no-store");
@@ -177,8 +177,8 @@ test("proxy tidak mengikuti redirect upstream", async () => {
     });
   };
 
-  const request = new Request("https://app.example/api/v1/auth/session");
-  const response = await GET(request, context("auth", "session"));
+  const request = new Request("https://app.example/api/v1/auth/me");
+  const response = await GET(request, context("auth", "me"));
 
   assert.equal(fetchCalls, 1);
   assert.equal(capturedInit.redirect, "manual");
@@ -195,8 +195,8 @@ test("proxy memetakan kegagalan upstream ke error JSON generik tanpa detail inte
   };
 
   const response = await GET(
-    new Request("https://app.example/api/v1/auth/session"),
-    context("auth", "session"),
+    new Request("https://app.example/api/v1/auth/me"),
+    context("auth", "me"),
   );
   assert.equal(response.status, 502);
   assert.equal(response.headers.get("cache-control"), "no-store");

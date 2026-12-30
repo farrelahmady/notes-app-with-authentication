@@ -8,7 +8,7 @@ import {
   type LoginReason,
 } from "./redirect.ts";
 
-export const SESSION_ENDPOINT = "/auth/session";
+export const SESSION_ENDPOINT = "/auth/me";
 export const SESSION_COOKIE_NAME = "session";
 export const PROTECTED_NEXT_HEADER = "x-protected-next-path";
 export const PROTECTED_CACHE_CONTROL = "private, no-store";
@@ -113,7 +113,7 @@ type NonAuthenticatedSessionCheck = Exclude<
 
 /**
  * Pemetaan hasil verifikasi ke reason login: tanpa sesi -> session_required,
- * sesi tidak valid/kedaluwarsa -> session_expired, backend bermasalah ->
+ * sesi tidak valid/kedaluwarsa -> expired, backend bermasalah ->
  * session_unavailable. Tidak pernah dipakai untuk sesi authenticated.
  */
 export function sessionFailureReason(
@@ -122,9 +122,7 @@ export function sessionFailureReason(
   if (result.status === "unavailable") {
     return "session_unavailable";
   }
-  return result.reason === "missing_cookie"
-    ? "session_required"
-    : "session_expired";
+  return result.reason === "missing_cookie" ? "session_required" : "expired";
 }
 
 export type ProtectedAccessDecision =

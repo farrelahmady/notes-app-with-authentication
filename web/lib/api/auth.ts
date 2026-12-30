@@ -15,7 +15,8 @@ export const AUTH_OPERATIONS = {
   registerUser: { method: "POST", path: "/auth/register" },
   loginUser: { method: "POST", path: "/auth/login" },
   logoutUser: { method: "POST", path: "/auth/logout" },
-  getSession: { method: "GET", path: "/auth/session" },
+  getCurrentUser: { method: "GET", path: "/auth/me" },
+  getSession: { method: "GET", path: "/auth/me" },
 } as const;
 
 function toSessionUser(value: unknown): SessionUser | null {

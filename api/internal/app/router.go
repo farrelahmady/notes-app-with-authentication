@@ -46,6 +46,8 @@ func NewRouterWithConfig(users auth.UserRepository, cfg config.SessionConfig, no
 	sessions, _ := users.(auth.ActiveSessionRepository)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireSession(sessions))
+		r.Get("/api/v1/auth/me", authHandler.Session)
+		// Alias kompatibilitas untuk klien lama; perilaku dan respons identik.
 		r.Get("/api/v1/auth/session", authHandler.Session)
 		r.Post("/api/v1/auth/logout", authHandler.Logout)
 		r.Get("/api/v1/notes", notesHandler.List)

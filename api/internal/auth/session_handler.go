@@ -7,7 +7,8 @@ import (
 	"peo.local/app/internal/httpapi"
 )
 
-// Session handles GET /api/v1/auth/session. It is only reachable behind
+// Session handles GET /api/v1/auth/me (and the legacy /api/v1/auth/session
+// alias). It is only reachable behind
 // RequireSession; the user identity comes exclusively from the Principal in
 // the request context and never from query, headers, or body. The response
 // contains only id and email.

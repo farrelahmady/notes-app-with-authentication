@@ -101,7 +101,7 @@ test("AC-12 integrasi registrasi -> cek sesi -> redirect aman dan notice login",
           { status: 201 },
         );
       }
-      if (String(url) === "/api/v1/auth/session") {
+      if (String(url) === "/api/v1/auth/me") {
         return jsonResponse(
           {
             data: { id: "u-1", email: "baru@example.com" },
@@ -127,7 +127,7 @@ test("AC-12 integrasi registrasi -> cek sesi -> redirect aman dan notice login",
   assert.equal(navigated, "/notes/42?tab=all");
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url, "/api/v1/auth/register");
-  assert.equal(calls[1].url, "/api/v1/auth/session");
+  assert.equal(calls[1].url, "/api/v1/auth/me");
   for (const call of calls) {
     assert.equal(call.init.credentials, "include");
     assert.equal(call.init.cache, "no-store");
@@ -233,7 +233,7 @@ test("AC-12 integrasi login redirect aman dan penolakan open redirect lintas lap
   const location = loginLocation(response);
   assert.equal(location.origin, "https://app.example");
   assert.equal(location.searchParams.get("next"), "/notes");
-  assert.equal(location.searchParams.get("reason"), "session_expired");
+  assert.equal(location.searchParams.get("reason"), "expired");
 
   globalThis.fetch = async () =>
     jsonResponse({ data: { id: "u-1", email: "ada@example.com" } });
@@ -264,7 +264,7 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
   assert.equal(allowed.status, 200);
   assert.equal(allowed.headers.get("location"), null);
   assert.equal(allowed.headers.get("cache-control"), "private, no-store");
-  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/session");
+  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(
     new Headers(captured.init.headers).get("cookie"),
     "session=opaque; theme=dark",
@@ -289,7 +289,7 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
     {
       name: "401 invalid",
       cookie: "session=expired",
-      expectedReason: "session_expired",
+      expectedReason: "expired",
       fetchImpl: async () =>
         errorResponse(401, {
           code: "UNAUTHORIZED",
@@ -300,7 +300,7 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
     {
       name: "payload tanpa sesi valid",
       cookie: "session=opaque",
-      expectedReason: "session_expired",
+      expectedReason: "expired",
       fetchImpl: async () => jsonResponse({ data: { id: "user-1" } }),
     },
     {
@@ -424,8 +424,8 @@ test("AC-12 integrasi logout sukses/401/gagal dan notice login", async () => {
         }),
     );
     assert.equal(success.kind, "logged-out");
-    assert.equal(success.destination, "/login?logged_out=1");
-    assert.deepEqual(events, ["clear", "navigate:/login?logged_out=1"]);
+    assert.equal(success.destination, "/login");
+    assert.deepEqual(events, ["clear", "navigate:/login"]);
     assert.equal(calls[0].url, "/api/v1/auth/logout");
     assert.equal(calls[0].init.method, "POST");
     assert.equal(calls[0].init.credentials, "include");
@@ -461,7 +461,7 @@ test("AC-12 integrasi logout sukses/401/gagal dan notice login", async () => {
     assert.equal(unauthorized.kind, "logged-out");
     assert.deepEqual(unauthorizedEvents, [
       "clear",
-      "navigate:/login?logged_out=1",
+      "navigate:/login",
     ]);
   } finally {
     unsubscribe();
@@ -553,7 +553,7 @@ test("AC-12 integrasi sesi kedaluwarsa dari 401 API sampai notice login dan logi
   const expiredUrl = new URL(redirects[0], "https://app.example");
   assert.equal(expiredUrl.origin, "https://app.example");
   assert.equal(expiredUrl.pathname, "/login");
-  assert.equal(expiredUrl.searchParams.get("reason"), "session_expired");
+  assert.equal(expiredUrl.searchParams.get("reason"), "expired");
   assert.equal(expiredUrl.searchParams.get("next"), "/notes/42?tab=all");
 
   delete globalThis.__authTestRequestHeaders;
@@ -614,7 +614,7 @@ test("AC-12 integrasi cookie forwarding browser credentials -> BFF proxy -> midd
         { status: 200, headers },
       );
     }
-    if (String(url).endsWith("/api/v1/auth/session")) {
+    if (String(url).endsWith("/api/v1/auth/me")) {
       return jsonResponse({
         data: { id: "user-1", email: "cookie@example.com" },
         meta: { requestId: "req-proxy-session" },
@@ -749,7 +749,7 @@ test("AC-12 submit ganda terintegrasi dengan alur login dan registrasi hanya men
   assert.equal((await firstRegister).status, "completed");
   assert.deepEqual(registerRequests, [
     "/api/v1/auth/register",
-    "/api/v1/auth/session",
+    "/api/v1/auth/me",
   ]);
 });
 
@@ -834,7 +834,7 @@ test("AC-12 asersi keamanan: tidak ada token/password di storage, document.cooki
           { status: 201 },
         );
       }
-      if (String(url) === "/api/v1/auth/session") {
+      if (String(url) === "/api/v1/auth/me") {
         return jsonResponse({ data: { id: "u-1", email } });
       }
       if (String(url) === "/api/v1/auth/login") {
@@ -971,7 +971,9 @@ test("AC-12 asersi keamanan: tidak ada token/password di storage, document.cooki
       /console\.(log|info|warn|error|debug|trace)\s*\(/,
       `${relative} memakai console log`,
     );
-    assert.doesNotMatch(source, /window\.location/, `${relative} memakai window.location`);
+    if (relative !== path.join("lib", "auth", "browser-navigation.ts")) {
+      assert.doesNotMatch(source, /window\.location/, `${relative} memakai window.location`);
+    }
     assert.doesNotMatch(
       source,
       /(?:Authorization|Bearer)\s*[:=]/,

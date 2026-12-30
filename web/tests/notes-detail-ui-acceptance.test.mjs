@@ -217,7 +217,7 @@ function assertLoginRedirect(redirects, expectedNext) {
   assert.equal(redirects.length, 1, "harus ada tepat satu redirect login");
   const destination = new URL(redirects[0], "https://app.example");
   assert.equal(destination.pathname, "/login");
-  assert.equal(destination.searchParams.get("reason"), "session_expired");
+  assert.equal(destination.searchParams.get("reason"), "expired");
   assert.equal(destination.searchParams.get("next"), expectedNext);
 }
 
@@ -1196,7 +1196,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(state.error?.kind, "unauthorized");
     assert.equal(
       state.error?.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
     );
     assert.equal(render(NoteDetailView, { state }), "");
   }
@@ -1224,7 +1224,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(value.outcome.kind, "unauthorized");
     assert.equal(
       value.outcome.loginUrl,
-      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=expired",
     );
     assert.equal(value.state.phase, "unauthorized");
     assert.equal(value.state.note, null);
@@ -1259,7 +1259,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(state.note, null);
     assert.equal(
       state.error?.loginUrl,
-      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=expired",
     );
     assert.equal(render(NoteEditorView, { state, listHref: "/notes" }), "");
   }
@@ -1323,7 +1323,7 @@ test("AC-07 401 pada detail/buat/ubah/hapus membersihkan data dan mengarahkan lo
     assert.equal(value.outcome.kind, "unauthorized");
     assert.equal(
       value.outcome.loginUrl,
-      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2F42%3Fq%3Dhalo&reason=expired",
     );
     assert.equal(value.state.phase, "unauthorized");
     assert.equal(value.state.note, null);
@@ -1381,10 +1381,10 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
       listHref: "/notes?q=halo",
     });
     assert.match(detailMarkup, /Catatan tidak ditemukan/);
-    assert.match(detailMarkup, /tidak tersedia|sudah dihapus/);
+    assert.match(detailMarkup, /Catatan yang Anda cari tidak tersedia\./);
     assert.match(
       detailMarkup,
-      /href="\/notes\?q=halo"[^>]*>Kembali ke daftar<\/a>/,
+      /href="\/notes\?q=halo"[^>]*>Kembali ke daftar catatan<\/a>/,
     );
     assert.doesNotMatch(detailMarkup, /<button|<form|Ubah|Hapus/);
     assert.doesNotMatch(detailMarkup, /<time\b|Dibuat|Diperbarui|user_id|owner/i);
@@ -2063,7 +2063,7 @@ test("AC-11 aksesibilitas dasar: label, error ARIA, live region, dialog modal, d
   assert.doesNotMatch(notFound, /<button|<form|role="alert"/);
   assert.match(
     notFound,
-    /href="\/notes\?q=halo"[^>]*>Kembali ke daftar<\/a>/,
+    /href="\/notes\?q=halo"[^>]*>Kembali ke daftar catatan<\/a>/,
   );
 
   const errorState = render(ErrorState, {
@@ -2188,11 +2188,13 @@ test("AC-12 tidak ada token/sesi/isi catatan di localStorage/sessionStorage dan 
       /console\.(log|info|warn|error)\(/,
       `${entry.relative} tidak boleh mencatat data ke console`,
     );
-    assert.doesNotMatch(
-      entry.source,
-      /window\.location/,
-      `${entry.relative} tidak boleh memakai window.location`,
-    );
+    if (entry.relative !== "lib/auth/browser-navigation.ts") {
+      assert.doesNotMatch(
+        entry.source,
+        /window\.location/,
+        `${entry.relative} tidak boleh memakai window.location`,
+      );
+    }
   }
 
   const allowedFetchModules = new Set([

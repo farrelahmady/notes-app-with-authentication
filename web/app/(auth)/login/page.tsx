@@ -3,7 +3,7 @@ import { unstable_noStore } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "../../../components/auth/LoginForm.tsx";
-import { NoticeBanner } from "../../../components/auth/NoticeBanner.tsx";
+import { LoginNoticeRegion } from "../../../components/auth/LoginNoticeRegion.tsx";
 import {
   decideAuthPageAccess,
   firstSearchParam,
@@ -23,6 +23,8 @@ type LoginPageProps = {
  * Halaman /login adalah Server Component yang memeriksa sesi sebelum form
  * dirender. Sesi authenticated diarahkan ke next aman atau /notes;
  * unauthenticated/unavailable tetap melihat form dan notice teks tetap.
+ * reason=expired menampilkan banner sesi berakhir role=alert dan memindahkan
+ * fokus ke banner tanpa menghalangi form.
  */
 export default async function LoginPage({
   searchParams,
@@ -55,14 +57,22 @@ export default async function LoginPage({
         </p>
       </header>
       {notice ? (
-        <NoticeBanner tone={notice.tone} role={notice.role}>
-          {notice.message}
-        </NoticeBanner>
+        <LoginNoticeRegion
+          id="login-notice"
+          message={notice.message}
+          tone={notice.tone}
+          role={notice.role}
+          autoFocus={notice.role === "alert"}
+        />
       ) : null}
       {unavailableNotice ? (
-        <NoticeBanner tone={unavailableNotice.tone} role={unavailableNotice.role}>
-          {unavailableNotice.message}
-        </NoticeBanner>
+        <LoginNoticeRegion
+          id="login-unavailable-notice"
+          message={unavailableNotice.message}
+          tone={unavailableNotice.tone}
+          role={unavailableNotice.role}
+          autoFocus={unavailableNotice.role === "alert"}
+        />
       ) : null}
       <LoginForm next={access.next} />
       <p className="break-words text-sm text-slate-600">

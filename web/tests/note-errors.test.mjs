@@ -88,7 +88,7 @@ test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman",
   assert.equal(unauthorized.message, NOTE_UI_MESSAGES.unauthorized);
   const loginUrl = new URL(unauthorized.loginUrl, "https://app.example");
   assert.equal(loginUrl.pathname, "/login");
-  assert.equal(loginUrl.searchParams.get("reason"), "session_expired");
+  assert.equal(loginUrl.searchParams.get("reason"), "expired");
   assert.equal(loginUrl.searchParams.get("next"), "/notes/42?q=halo");
   assert.ok(!leaksInternal(JSON.stringify(unauthorized)));
 
@@ -116,7 +116,7 @@ test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman",
   );
   assert.equal(
     defaultLogin.loginUrl,
-    "/login?reason=session_expired",
+    "/login?reason=expired",
   );
 
   const notFound = mapNoteError(

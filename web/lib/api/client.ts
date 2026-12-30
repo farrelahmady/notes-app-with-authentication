@@ -1,4 +1,9 @@
+import {
+  currentBrowserRelativePath,
+  fullNavigate,
+} from "../auth/browser-navigation.ts";
 import { notifySessionExpired } from "../auth/session-events.ts";
+import { buildSessionExpiredUrl } from "../auth/session-expiry.ts";
 import {
   ApiError,
   abortedApiError,
@@ -153,7 +158,14 @@ export async function apiRequest<T>(
         : { data: null as T };
     }
     if (authMode === "session") {
-      notifySessionExpired();
+      const handled = notifySessionExpired();
+      if (!handled) {
+        // Fallback bila event bus belum terpasang (mis. halaman di luar
+        // provider): tetap clear-render lewat navigasi penuh non-data.
+        fullNavigate(
+          buildSessionExpiredUrl(currentBrowserRelativePath() || undefined),
+        );
+      }
     }
   }
 

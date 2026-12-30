@@ -95,7 +95,7 @@ test("Server Component /register redirect sesi authenticated ke next aman atau /
     (error) => error.destination === "/notes/7?tab=all",
   );
   assert.equal(captured.length, 1);
-  assert.equal(captured[0].url, "http://api.internal:8080/api/v1/auth/session");
+  assert.equal(captured[0].url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(
     new Headers(captured[0].init.headers).get("cookie"),
     "session=opaque",

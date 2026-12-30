@@ -50,7 +50,7 @@ test("serverApiRequest meneruskan Cookie, no-store, redirect manual, dan membaca
   process.env.API_INTERNAL_URL = "http://api.internal:8080";
   let captured;
   try {
-    const result = await serverApiRequest("/auth/session", {
+    const result = await serverApiRequest("/auth/me", {
       method: "GET",
       cookieHeader: "session=opaque-value; theme=dark",
       fetchImpl: async (url, init) => {
@@ -76,7 +76,7 @@ test("serverApiRequest meneruskan Cookie, no-store, redirect manual, dan membaca
     }
   }
 
-  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/session");
+  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(captured.init.method, "GET");
   assert.equal(captured.init.cache, "no-store");
   assert.equal(captured.init.redirect, "manual");
@@ -88,7 +88,7 @@ test("serverApiRequest meneruskan Cookie, no-store, redirect manual, dan membaca
 
 test("serverApiRequest membaca error envelope dan memetakan timeout/network", async () => {
   const unauthorized = await expectApiError(
-    serverApiRequest("/auth/session", {
+    serverApiRequest("/auth/me", {
       cookieHeader: "session=opaque",
       fetchImpl: async () =>
         jsonResponse(
@@ -108,7 +108,7 @@ test("serverApiRequest membaca error envelope dan memetakan timeout/network", as
   assert.equal(unauthorized.requestId, "req-401");
 
   const timeout = await expectApiError(
-    serverApiRequest("/auth/session", {
+    serverApiRequest("/auth/me", {
       cookieHeader: "session=opaque",
       timeoutMs: 20,
       fetchImpl: (_url, init) =>
@@ -126,7 +126,7 @@ test("serverApiRequest membaca error envelope dan memetakan timeout/network", as
   assert.equal(timeout.kind, "network");
 
   const network = await expectApiError(
-    serverApiRequest("/auth/session", {
+    serverApiRequest("/auth/me", {
       cookieHeader: "session=opaque",
       fetchImpl: async () => {
         throw new TypeError("fetch failed");
@@ -140,7 +140,7 @@ test("serverApiRequest membaca error envelope dan memetakan timeout/network", as
 
 test("serverApiFetch tidak mengikuti redirect upstream", async () => {
   let capturedInit;
-  const response = await serverApiFetch("/auth/session", {
+  const response = await serverApiFetch("/auth/me", {
     cookieHeader: "session=opaque",
     fetchImpl: async (_url, init) => {
       capturedInit = init;

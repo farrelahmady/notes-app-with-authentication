@@ -13,7 +13,7 @@ export const NOTE_UI_MESSAGES = {
     "Isi catatan tidak valid. Pastikan isi berupa teks tanpa karakter NUL.",
   unauthorized: "Sesi Anda telah berakhir. Silakan masuk kembali.",
   notFound: "Catatan tidak ditemukan.",
-  notFoundDescription: "Catatan ini tidak tersedia atau sudah dihapus.",
+  notFoundDescription: "Catatan yang Anda cari tidak tersedia.",
   server: "Terjadi kesalahan pada server. Silakan coba lagi.",
   network:
     "Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.",
@@ -135,7 +135,7 @@ export function mapNoteError(
       code: error.code,
       message: NOTE_UI_MESSAGES.unauthorized,
       loginUrl: buildLoginUrl({
-        reason: "session_expired",
+        reason: "expired",
         next: options.next,
       }),
       retryable: false,

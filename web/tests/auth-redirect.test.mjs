@@ -99,12 +99,12 @@ test("buildLoginUrl menyusun next tersanitasi dan reason yang dikenal", () => {
   assert.equal(buildLoginUrl(), "/login");
   const url = buildLoginUrl({
     next: "/notes?tab=all",
-    reason: "session_expired",
+    reason: "expired",
   });
   const parsed = new URL(url, "https://app.example");
   assert.equal(parsed.pathname, "/login");
   assert.equal(parsed.searchParams.get("next"), "/notes?tab=all");
-  assert.equal(parsed.searchParams.get("reason"), "session_expired");
+  assert.equal(parsed.searchParams.get("reason"), "expired");
 
   const unsafe = new URL(
     buildLoginUrl({ next: "https://evil.example", reason: "session_required" }),

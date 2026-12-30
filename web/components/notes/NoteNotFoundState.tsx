@@ -27,12 +27,12 @@ export function NoteNotFoundState({
         headingId={headingId}
         actions={
           <Link href={backHref} className={BACK_LINK_CLASS}>
-            Kembali ke daftar
+            Kembali ke daftar catatan
           </Link>
         }
       >
         <p className="min-w-0 break-words text-sm text-slate-700">
-          Catatan ini tidak tersedia atau sudah dihapus.
+          Catatan yang Anda cari tidak tersedia.
         </p>
       </StatePanel>
     </div>

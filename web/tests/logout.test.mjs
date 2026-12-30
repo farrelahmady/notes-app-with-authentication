@@ -79,12 +79,12 @@ test("LogoutButton SSR merender tombol aksesibel dan source memakai loading/disa
   assert.match(source, /\{loading \? "Keluar…" : "Keluar"\}/);
   assert.match(source, /createSubmitGuard\(\)/);
   assert.match(source, /submitLogout\(/);
-  assert.match(source, /router\.replace\(destination\)/);
-  assert.match(source, /router\.refresh\(\)/);
+  assert.match(source, /navigate: fullNavigate/);
+  assert.match(source, /import \{ fullNavigate \} from "\.\.\/\.\.\/lib\/auth\/browser-navigation\.ts"/);
   assert.match(source, /clearSession/);
 });
 
-test("logout 2xx memanggil POST terpusat, membersihkan state lebih dulu, lalu redirect ke login notice logged_out", async () => {
+test("logout 2xx memanggil POST terpusat, membersihkan state lebih dulu, lalu navigasi penuh ke /login", async () => {
   const calls = [];
   const events = [];
   let expiredEvents = 0;
@@ -107,8 +107,8 @@ test("logout 2xx memanggil POST terpusat, membersihkan state lebih dulu, lalu re
 
     assert.equal(result.kind, "logged-out");
     assert.equal(result.destination, LOGOUT_NOTICE_PATH);
-    assert.equal(LOGOUT_NOTICE_PATH, "/login?logged_out=1");
-    assert.deepEqual(events, ["clear", "navigate:/login?logged_out=1"]);
+    assert.equal(LOGOUT_NOTICE_PATH, "/login");
+    assert.deepEqual(events, ["clear", "navigate:/login"]);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, "/api/v1/auth/logout");
     assert.equal(calls[0].init.method, "POST");
@@ -145,8 +145,8 @@ test("logout 401 tetap dianggap sesi berakhir: state dibersihkan dan redirect ta
     );
 
     assert.equal(result.kind, "logged-out");
-    assert.equal(result.destination, "/login?logged_out=1");
-    assert.deepEqual(events, ["clear", "navigate:/login?logged_out=1"]);
+    assert.equal(result.destination, "/login");
+    assert.deepEqual(events, ["clear", "navigate:/login"]);
   } finally {
     unsubscribe();
   }
@@ -214,7 +214,7 @@ test("logout 5xx dan network error mempertahankan state, menampilkan error tetap
 
   assert.equal(attempts, 2);
   assert.equal(retryResult.kind, "logged-out");
-  assert.deepEqual(retryEvents, ["clear", "navigate:/login?logged_out=1"]);
+  assert.deepEqual(retryEvents, ["clear", "navigate:/login"]);
 });
 
 test("source logout tidak memakai storage, cookie, log, atau window.location", async () => {

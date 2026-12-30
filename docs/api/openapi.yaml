@@ -106,9 +106,9 @@ paths:
           $ref: '#/components/responses/InvalidCredentials'
         "500":
           $ref: '#/components/responses/InternalServerError'
-  /auth/session:
+  /auth/me:
     get:
-      operationId: getSession
+      operationId: getCurrentUser
       summary: Get the authenticated user's session status
       description: >-
         Protected endpoint. Requires the HttpOnly session cookie issued by
@@ -119,7 +119,37 @@ paths:
         Missing, empty, malformed, unknown, revoked, and expired sessions all
         return the same generic 401 UNAUTHENTICATED envelope. The response
         never includes passwords, password hashes, session tokens, token
-        hashes, or cookie values.
+        hashes, or cookie values. This is the canonical session guard endpoint
+        used by the Next.js server-side guard and client API wrapper.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: >-
+            Active session (200). Contains only the session owner's id and
+            normalized email with meta.requestId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+  /auth/session:
+    get:
+      operationId: getSession
+      summary: Get the authenticated user's session status (legacy alias)
+      deprecated: true
+      description: >-
+        Deprecated compatibility alias with identical behavior and response
+        shape to GET /auth/me. Protected endpoint requiring the HttpOnly
+        session cookie; active sessions return the public user projection and
+        missing, malformed, unknown, revoked, or expired sessions return the
+        same generic 401 UNAUTHENTICATED envelope.
       security:
         - cookieAuth: []
       responses:

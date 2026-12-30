@@ -703,7 +703,7 @@ test("AC-05 401 membersihkan data dan query, mengarahkan ke login, lalu login ul
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "session_expired");
+    assert.equal(destination.searchParams.get("reason"), "expired");
     assert.equal(destination.searchParams.get("next"), "/notes");
     assert.equal(
       render(NotesResultsRegion, { state: unauthorizedState }),

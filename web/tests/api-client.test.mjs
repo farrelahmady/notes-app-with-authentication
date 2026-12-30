@@ -147,7 +147,7 @@ test("apiRequest menormalisasi error 400, 401, 409, dan 5xx ke ApiError terstruk
   assert.equal(conflict.requestId, "req-409");
 
   const serverError = await expectApiError(
-    apiRequest("/auth/session", {
+    apiRequest("/auth/me", {
       authMode: "none",
       fetchImpl: async () =>
         errorResponse(
@@ -168,7 +168,7 @@ test("apiRequest menormalisasi error 400, 401, 409, dan 5xx ke ApiError terstruk
 
 test("apiRequest tidak pernah memakai HTML mentah atau stack trace sebagai pesan UI", async () => {
   const htmlError = await expectApiError(
-    apiRequest("/auth/session", {
+    apiRequest("/auth/me", {
       authMode: "none",
       fetchImpl: async () =>
         new Response(
@@ -191,7 +191,7 @@ test("apiRequest tidak pernah memakai HTML mentah atau stack trace sebagai pesan
   assert.ok(!htmlError.message.includes("at handler"));
 
   const unsafeEnvelope = await expectApiError(
-    apiRequest("/auth/session", {
+    apiRequest("/auth/me", {
       authMode: "none",
       fetchImpl: async () =>
         errorResponse(500, {
@@ -205,7 +205,7 @@ test("apiRequest tidak pernah memakai HTML mentah atau stack trace sebagai pesan
   assert.equal(unsafeEnvelope.requestId, "req-unsafe");
 
   const invalidSuccess = await expectApiError(
-    apiRequest("/auth/session", {
+    apiRequest("/auth/me", {
       authMode: "none",
       fetchImpl: async () =>
         jsonResponse({ unexpected: true }, { headers: { "x-request-id": "req-bad-envelope" } }),
@@ -218,7 +218,7 @@ test("apiRequest tidak pernah memakai HTML mentah atau stack trace sebagai pesan
 
 test("apiRequest memetakan timeout dan kegagalan jaringan ke ApiError status 0", async () => {
   const timeoutError = await expectApiError(
-    apiRequest("/auth/session", {
+    apiRequest("/auth/me", {
       authMode: "none",
       timeoutMs: 20,
       fetchImpl: (_url, init) =>
@@ -237,7 +237,7 @@ test("apiRequest memetakan timeout dan kegagalan jaringan ke ApiError status 0",
   assert.ok(!timeoutError.message.includes("AbortError"));
 
   const networkError = await expectApiError(
-    apiRequest("/auth/session", {
+    apiRequest("/auth/me", {
       authMode: "none",
       fetchImpl: async () => {
         throw new TypeError("fetch failed");

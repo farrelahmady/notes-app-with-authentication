@@ -809,7 +809,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
     assert.equal(outcome.kind, "unauthorized");
     assert.equal(
       outcome.loginUrl,
-      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2F42%2Fedit%3Fq%3Dhalo&reason=expired",
     );
     const stateUnauthorized = unauthorizedController.getState();
     assert.equal(stateUnauthorized.phase, "unauthorized");
@@ -823,7 +823,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "session_expired");
+    assert.equal(destination.searchParams.get("reason"), "expired");
     assert.equal(destination.searchParams.get("next"), "/notes/42/edit?q=halo");
     assert.equal(
       render(NoteEditorView, {
@@ -873,7 +873,7 @@ test("create 401 mengarahkan login dengan next path aman tanpa data form", async
     assert.equal(outcome.kind, "unauthorized");
     assert.equal(
       outcome.loginUrl,
-      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=session_expired",
+      "/login?next=%2Fnotes%2Fnew%3Fq%3Dhalo&reason=expired",
     );
     const state = controller.getState();
     assert.equal(state.phase, "unauthorized");

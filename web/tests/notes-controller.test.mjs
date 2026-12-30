@@ -442,7 +442,7 @@ test("401 membersihkan state tanpa error generik, memicu session-expired, dan lo
     assert.deepEqual(events, ["clear", "redirect"]);
     const destination = new URL(redirects[0], "https://app.example");
     assert.equal(destination.pathname, "/login");
-    assert.equal(destination.searchParams.get("reason"), "session_expired");
+    assert.equal(destination.searchParams.get("reason"), "expired");
     assert.equal(destination.searchParams.get("next"), "/notes?q=lama");
 
     // Setelah kembali terautentikasi, halaman memuat ulang data pengguna aktif.

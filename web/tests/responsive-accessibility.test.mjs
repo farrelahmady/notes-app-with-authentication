@@ -300,7 +300,7 @@ test("audit aksesibilitas: label, focus-visible, aria-invalid/describedby, alert
   const loginPage = renderToStaticMarkup(
     await LoginPage({
       searchParams: Promise.resolve({
-        reason: "session_expired",
+        reason: "expired",
         next: "/notes/42",
       }),
     }),

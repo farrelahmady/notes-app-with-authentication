@@ -58,7 +58,7 @@ test("event bus sesi kedaluwarsa memanggil subscriber tanpa payload dan mengisol
   assert.equal(secondCalls, 2, "subscriber yang sudah unsubscribe tidak dipanggil lagi");
 });
 
-test("buildSessionExpiredUrl memakai reason session_expired dan next relatif tersanitasi", () => {
+test("buildSessionExpiredUrl memakai reason expired dan next relatif tersanitasi", () => {
   assert.equal(
     buildCurrentRelativePath("/notes/42", "?tab=all"),
     "/notes/42?tab=all",
@@ -75,7 +75,7 @@ test("buildSessionExpiredUrl memakai reason session_expired dan next relatif ter
   );
   assert.equal(url.origin, "https://app.example");
   assert.equal(url.pathname, "/login");
-  assert.equal(url.searchParams.get("reason"), "session_expired");
+  assert.equal(url.searchParams.get("reason"), "expired");
   assert.equal(url.searchParams.get("next"), "/notes/42?tab=all");
 
   for (const unsafe of [
@@ -88,7 +88,7 @@ test("buildSessionExpiredUrl memakai reason session_expired dan next relatif ter
     const safeUrl = new URL(buildSessionExpiredUrl(unsafe), "https://app.example");
     assert.equal(safeUrl.origin, "https://app.example");
     assert.equal(safeUrl.pathname, "/login");
-    assert.equal(safeUrl.searchParams.get("reason"), "session_expired");
+    assert.equal(safeUrl.searchParams.get("reason"), "expired");
     assert.equal(safeUrl.searchParams.get("next"), "/notes");
   }
 });
@@ -115,7 +115,7 @@ test("controller sesi kedaluwarsa membersihkan state lebih dulu dan mendedupe re
   assert.equal(destinations.length, 1);
   const url = new URL(destinations[0], "https://app.example");
   assert.equal(url.pathname, "/login");
-  assert.equal(url.searchParams.get("reason"), "session_expired");
+  assert.equal(url.searchParams.get("reason"), "expired");
   assert.equal(url.searchParams.get("next"), "/notes/42?tab=all");
 });
 
@@ -178,7 +178,7 @@ test("401 API mode session memicu event, provider-equivalent membersihkan state 
   const expiredUrl = new URL(redirects[0], "https://app.example");
   assert.equal(expiredUrl.origin, "https://app.example");
   assert.equal(expiredUrl.pathname, "/login");
-  assert.equal(expiredUrl.searchParams.get("reason"), "session_expired");
+  assert.equal(expiredUrl.searchParams.get("reason"), "expired");
   assert.equal(expiredUrl.searchParams.get("next"), "/notes/42?tab=all");
   assert.ok(!redirects[0].includes("session=opaque"));
 

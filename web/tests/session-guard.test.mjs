@@ -196,9 +196,9 @@ test("decideProtectedAccess memetakan reason dan menyaring next", () => {
     "/notes/1",
   );
   assert.equal(invalid.allowed, false);
-  assert.equal(invalid.reason, "session_expired");
+  assert.equal(invalid.reason, "expired");
   let invalidUrl = new URL(invalid.redirectTo, "https://app.example");
-  assert.equal(invalidUrl.searchParams.get("reason"), "session_expired");
+  assert.equal(invalidUrl.searchParams.get("reason"), "expired");
 
   const unavailable = decideProtectedAccess(
     { status: "unavailable", reason: "timeout" },
@@ -228,7 +228,7 @@ test("decideProtectedAccess memetakan reason dan menyaring next", () => {
   );
   assert.equal(
     sessionFailureReason({ status: "unauthenticated", reason: "invalid" }),
-    "session_expired",
+    "expired",
   );
 });
 
@@ -289,7 +289,7 @@ test("protected layout defense-in-depth dinamis, no-store, dan tidak merender ch
   );
   assert.match(
     layoutSource,
-    /return \(\s*<SessionProvider initialUser=\{decision\.user\}>\{children\}<\/SessionProvider>\s*\);/s,
+    /return \(\s*<SessionProvider initialUser=\{decision\.user\}>\s*<Suspense fallback=\{<SessionGuardPlaceholder \/>\}>\{children\}<\/Suspense>\s*<\/SessionProvider>\s*\);/s,
   );
   const guardIndex = layoutSource.indexOf("if (!decision.allowed)");
   const providerIndex = layoutSource.indexOf("<SessionProvider");

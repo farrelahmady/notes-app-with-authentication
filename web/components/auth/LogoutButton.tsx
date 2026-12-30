@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { fullNavigate } from "../../lib/auth/browser-navigation.ts";
 import {
   LOGOUT_ERROR_MESSAGE,
   submitLogout,
@@ -16,12 +16,11 @@ export interface LogoutButtonProps {
 
 /**
  * Tombol logout area terproteksi. Selama request kontrol dinonaktifkan dan
- * memakai aria-busy. 2xx atau 401 membersihkan state sesi (konten terproteksi
- * langsung unmount) lalu redirect ke login dengan notice logout berhasil;
- * 5xx/network mempertahankan state dan menampilkan error yang dapat dicoba lagi.
+ * memakai aria-busy. 2xx atau 401 membersihkan state sesi/catatan (konten
+ * terproteksi langsung unmount) lalu navigasi penuh ke /login; 5xx/network
+ * mempertahankan state dan menampilkan error yang dapat dicoba lagi.
  */
 export function LogoutButton({ className }: LogoutButtonProps) {
-  const router = useRouter();
   const { clearSession } = useSession();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,10 +38,7 @@ export function LogoutButton({ className }: LogoutButtonProps) {
       try {
         const result = await submitLogout({
           clearSession,
-          navigate: (destination) => {
-            router.replace(destination);
-            router.refresh();
-          },
+          navigate: fullNavigate,
         });
         if (result.kind === "error") {
           setError(result.message);

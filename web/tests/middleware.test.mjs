@@ -66,7 +66,7 @@ test("middleware redirect fail-closed tanpa cookie sesi dengan next tersanitasi 
   assert.equal(fetchCalls, 0);
 });
 
-test("middleware meneruskan cookie request ke endpoint status sesi dan redirect 401 dengan reason session_expired", async () => {
+test("middleware meneruskan cookie request ke endpoint status sesi dan redirect 401 dengan reason expired", async () => {
   process.env.API_INTERNAL_URL = "http://api.internal:8080";
   let captured;
   globalThis.fetch = async (url, init) => {
@@ -91,7 +91,7 @@ test("middleware meneruskan cookie request ke endpoint status sesi dan redirect 
   });
   const response = await middleware(request);
 
-  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/session");
+  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(captured.init.method, "GET");
   assert.equal(captured.init.cache, "no-store");
   assert.equal(captured.init.redirect, "manual");
@@ -105,7 +105,7 @@ test("middleware meneruskan cookie request ke endpoint status sesi dan redirect 
   const location = loginLocation(response);
   assert.equal(location.pathname, "/login");
   assert.equal(location.searchParams.get("next"), "/notes/abc?tab=all");
-  assert.equal(location.searchParams.get("reason"), "session_expired");
+  assert.equal(location.searchParams.get("reason"), "expired");
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(await response.text(), "");
 });
@@ -115,11 +115,11 @@ test("middleware fail-closed untuk payload 200 tanpa sesi valid dan backend unav
 
   const scenarios = [
     {
-      expectedReason: "session_expired",
+      expectedReason: "expired",
       fetchImpl: async () => jsonResponse({ data: { id: "1" } }),
     },
     {
-      expectedReason: "session_expired",
+      expectedReason: "expired",
       fetchImpl: async () =>
         jsonResponse({ data: { id: "1", email: "" } }),
     },
@@ -177,7 +177,7 @@ test("middleware authenticated meneruskan request dengan Cache-Control private, 
     }),
   );
 
-  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/session");
+  assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(
     new Headers(captured.init.headers).get("cookie"),
     "session=opaque-value",
@@ -215,6 +215,6 @@ test("middleware tidak menahan path non-terproteksi dan menyaring path tidak ama
   const location = loginLocation(unsafePath);
   assert.equal(location.origin, "https://app.example");
   assert.equal(location.searchParams.get("next"), "/notes");
-  assert.equal(location.searchParams.get("reason"), "session_expired");
+  assert.equal(location.searchParams.get("reason"), "expired");
   assert.equal(await unsafePath.text(), "");
 });

@@ -162,7 +162,7 @@ test("registrasi 2xx memicu cek sesi; sesi valid redirect ke next aman", async (
           { status: 201 },
         );
       }
-      if (String(url) === "/api/v1/auth/session") {
+      if (String(url) === "/api/v1/auth/me") {
         return jsonResponse({
           data: { id: "u-1", email: "ada@example.com" },
           meta: { requestId: "req-session" },
@@ -185,7 +185,7 @@ test("registrasi 2xx memicu cek sesi; sesi valid redirect ke next aman", async (
   assert.equal(navigated, "/notes/42?tab=all");
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url, "/api/v1/auth/register");
-  assert.equal(calls[1].url, "/api/v1/auth/session");
+  assert.equal(calls[1].url, "/api/v1/auth/me");
   assert.equal(calls[1].init.method, "GET");
   for (const call of calls) {
     assert.equal(call.init.credentials, "include");

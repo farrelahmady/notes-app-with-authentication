@@ -144,7 +144,7 @@ test("protected layout menjalankan verifySession server-side sebelum merender Se
   const markup = renderToStaticMarkup(element);
   assert.match(markup, /Konten rahasia/);
   assert.equal(captured.length, 1);
-  assert.equal(captured[0].url, "http://api.internal:8080/api/v1/auth/session");
+  assert.equal(captured[0].url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(
     new Headers(captured[0].init.headers).get("cookie"),
     "session=opaque",
@@ -170,7 +170,7 @@ test("protected layout menjalankan verifySession server-side sebelum merender Se
     (error) => {
       assert.match(error.destination, /^\/login\?/);
       const url = new URL(error.destination, "https://app.example");
-      assert.equal(url.searchParams.get("reason"), "session_expired");
+      assert.equal(url.searchParams.get("reason"), "expired");
       assert.equal(url.searchParams.get("next"), "/notes");
       return true;
     },
@@ -206,7 +206,9 @@ test("source SessionProvider, ProtectedShell, dan /notes memenuhi wiring sesi se
   assert.match(providerSource, /createSessionExpiryController/);
   assert.match(providerSource, /\.abort\(\)/);
   assert.match(providerSource, /getSignal/);
-  assert.match(providerSource, /\{user \? children : null\}/);
+  assert.match(providerSource, /\{user \? children : status === "redirecting" \? <SessionTransition \/> : null\}/);
+  assert.match(providerSource, /fullNavigate/);
+  assert.match(providerSource, /SessionTransition/);
   assert.match(providerSource, /buildCurrentRelativePath/);
 
   const shellSource = await readFile(

@@ -10,13 +10,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { SessionUser } from "../../lib/api/types.ts";
+import { fullNavigate } from "../../lib/auth/browser-navigation.ts";
 import {
   buildCurrentRelativePath,
   createSessionExpiryController,
 } from "../../lib/auth/session-expiry.ts";
 import { subscribeSessionExpired } from "../../lib/auth/session-events.ts";
+import { SessionTransition } from "./SessionTransition.tsx";
 
 export type SessionStatus =
   | "authenticated"
@@ -47,16 +49,15 @@ export interface SessionProviderProps {
 }
 
 /**
- * Provider sesi area terproteksi. User hanya disimpan di React state
- * (tanpa token/session id dan tanpa storage). Saat user kosong, children
- * tidak dirender. Event sesi kedaluwarsa dari klien API ditangani terpusat
- * dengan dedupe redirect ke /login?reason=session_expired&next=<path aman>.
+ * Provider sesi area terproteksi. User hanya disimpan di React state (tanpa
+ * token/session id dan tanpa storage). Saat 401, handler API memicu event:
+ * state pengguna dan catatan dibersihkan lebih dulu, overlay transisi
+ * non-data dirender, lalu navigasi penuh ke /login?reason=expired.
  */
 export function SessionProvider({
   initialUser,
   children,
 }: SessionProviderProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -64,10 +65,9 @@ export function SessionProvider({
   const [status, setStatus] = useState<SessionStatus>(
     initialUser ? "authenticated" : "unauthenticated",
   );
+  const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
 
   const userRef = useRef<SessionUser | null>(initialUser);
-  const routerRef = useRef(router);
-  routerRef.current = router;
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
   const searchRef = useRef(searchParams);
@@ -93,6 +93,7 @@ export function SessionProvider({
     userRef.current = null;
     setUser(null);
     setStatus("unauthenticated");
+    setRedirectTarget(null);
     abortInFlight();
   }, [abortInFlight]);
 
@@ -113,8 +114,7 @@ export function SessionProvider({
         abortInFlight();
       },
       redirect: (destination) => {
-        routerRef.current.replace(destination);
-        routerRef.current.refresh();
+        setRedirectTarget(destination);
       },
     });
   }
@@ -128,6 +128,15 @@ export function SessionProvider({
     });
   }, []);
 
+  useEffect(() => {
+    if (status !== "redirecting" || !redirectTarget) {
+      return;
+    }
+    // Efek berjalan setelah overlay transisi non-data di-commit, lalu
+    // navigasi penuh melepas seluruh state/cache React di memori.
+    fullNavigate(redirectTarget);
+  }, [status, redirectTarget]);
+
   const value = useMemo<SessionContextValue>(
     () => ({
       user,
@@ -140,7 +149,7 @@ export function SessionProvider({
 
   return (
     <SessionContext.Provider value={value}>
-      {user ? children : null}
+      {user ? children : status === "redirecting" ? <SessionTransition /> : null}
     </SessionContext.Provider>
   );
 }
