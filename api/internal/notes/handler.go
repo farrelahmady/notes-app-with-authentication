@@ -55,7 +55,7 @@ func NewHandler(store Store) *Handler {
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	principal, ok := auth.PrincipalFromContext(r.Context())
+	userID, ok := sessionUserID(r)
 	if !ok {
 		httpapi.WriteError(w, r, httpapi.Unauthenticated())
 		return
@@ -74,14 +74,14 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	var records []Note
 	var err error
 	if query == "" {
-		records, err = h.store.List(r.Context(), principal.UserID)
+		records, err = h.store.List(r.Context(), userID)
 	} else {
 		searcher, ok := h.store.(SearchStore)
 		if !ok {
 			httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store does not support search")))
 			return
 		}
-		records, err = searcher.Search(r.Context(), principal.UserID, SearchPattern(query))
+		records, err = searcher.Search(r.Context(), userID, SearchPattern(query))
 	}
 	if err != nil {
 		httpapi.WriteError(w, r, httpapi.Internal(err))
@@ -102,7 +102,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	principal, ok := auth.PrincipalFromContext(r.Context())
+	userID, ok := sessionUserID(r)
 	if !ok {
 		httpapi.WriteError(w, r, httpapi.Unauthenticated())
 		return
@@ -118,7 +118,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	record, err := h.store.Get(r.Context(), principal.UserID, noteID)
+	record, err := h.store.Get(r.Context(), userID, noteID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			httpapi.WriteError(w, r, noteNotFoundError())
@@ -136,7 +136,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	principal, ok := auth.PrincipalFromContext(r.Context())
+	userID, ok := sessionUserID(r)
 	if !ok {
 		httpapi.WriteError(w, r, httpapi.Unauthenticated())
 		return
@@ -152,7 +152,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	record, err := h.store.Create(r.Context(), principal.UserID, input.Title, input.Content)
+	record, err := h.store.Create(r.Context(), userID, input.Title, input.Content)
 	if err != nil {
 		httpapi.WriteError(w, r, httpapi.Internal(err))
 		return
@@ -167,7 +167,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	principal, ok := auth.PrincipalFromContext(r.Context())
+	userID, ok := sessionUserID(r)
 	if !ok {
 		httpapi.WriteError(w, r, httpapi.Unauthenticated())
 		return
@@ -189,7 +189,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	record, err := h.store.Update(r.Context(), principal.UserID, noteID, input.Title, input.Content)
+	record, err := h.store.Update(r.Context(), userID, noteID, input.Title, input.Content)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			httpapi.WriteError(w, r, noteNotFoundError())
@@ -208,7 +208,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	principal, ok := auth.PrincipalFromContext(r.Context())
+	userID, ok := sessionUserID(r)
 	if !ok {
 		httpapi.WriteError(w, r, httpapi.Unauthenticated())
 		return
@@ -224,7 +224,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deletedID, err := h.store.Delete(r.Context(), principal.UserID, noteID)
+	deletedID, err := h.store.Delete(r.Context(), userID, noteID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			httpapi.WriteError(w, r, noteNotFoundError())
@@ -234,6 +234,20 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.WriteSuccess(w, r, http.StatusOK, deleteResponse{ID: strconv.FormatInt(deletedID, 10)})
+}
+
+// sessionUserID returns the authenticated principal's positive user ID. A
+// missing principal or a non-positive ID is treated as no valid session and
+// must fail closed before any parsing, lookup, or mutation.
+func sessionUserID(r *http.Request) (int64, bool) {
+	if r == nil {
+		return 0, false
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok || principal.UserID <= 0 {
+		return 0, false
+	}
+	return principal.UserID, true
 }
 
 func noteNotFoundError() *httpapi.APIError {

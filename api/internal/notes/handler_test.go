@@ -400,6 +400,57 @@ func TestHandlerMissingPrincipalFailsClosedBeforeStoreOrParsing(t *testing.T) {
 	}
 }
 
+func TestHandlerNonPositivePrincipalFailsClosedBeforeStoreOrParsing(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		target string
+		body   string
+	}{
+		{name: "list", method: http.MethodGet, target: "/notes"},
+		{name: "search invalid q", method: http.MethodGet, target: "/notes?q=" + strings.Repeat("a", 101)},
+		{name: "get maybe invalid id", method: http.MethodGet, target: "/notes/not-an-id"},
+		{name: "create malformed body", method: http.MethodPost, target: "/notes", body: `{`},
+		{name: "update malformed body invalid id", method: http.MethodPut, target: "/notes/not-an-id", body: `{`},
+		{name: "delete invalid id", method: http.MethodDelete, target: "/notes/not-an-id"},
+	}
+	for _, userID := range []int64{0, -1} {
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				store := &fakeStore{}
+				handler := NewHandler(store)
+				r := chi.NewRouter()
+				r.Get("/notes", handler.List)
+				r.Post("/notes", handler.Create)
+				r.Get("/notes/{id}", handler.Get)
+				r.Put("/notes/{id}", handler.Update)
+				r.Delete("/notes/{id}", handler.Delete)
+
+				req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body))
+				req.Header.Set("Content-Type", "application/json")
+				req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{UserID: userID, SessionID: 99}))
+				rec := httptest.NewRecorder()
+				r.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusUnauthorized {
+					t.Fatalf("status = %d, want 401; body=%s", rec.Code, rec.Body.String())
+				}
+				if got := rec.Header().Get("Content-Type"); got != "application/json" {
+					t.Fatalf("Content-Type = %q, want application/json", got)
+				}
+				envelope := decodeTestEnvelope(t, rec)
+				errorObject := envelope["error"].(map[string]any)
+				if errorObject["code"] != httpapi.CodeUnauthorized {
+					t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
+				}
+				if store.calls != 0 {
+					t.Fatalf("store calls = %d, want 0", store.calls)
+				}
+			})
+		}
+	}
+}
+
 func decodeNoteSuccessData(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	if got := rec.Header().Get("Content-Type"); got != "application/json" {
