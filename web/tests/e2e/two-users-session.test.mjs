@@ -85,7 +85,11 @@ function assert401Envelope(
     `${context}: field error 401 harus konsisten`,
   );
   assert.equal(error.code, "UNAUTHENTICATED", `${context}: error.code`);
-  assert.equal(error.message, "Authentication required", `${context}: error.message`);
+  assert.equal(
+    error.message,
+    "Sesi tidak valid atau telah berakhir.",
+    `${context}: error.message`,
+  );
   if (directApi) {
     assert.equal(
       error.requestId,
@@ -128,7 +132,11 @@ function assert404Envelope(
     `${context}: field error 404 harus konsisten`,
   );
   assert.equal(error.code, "NOT_FOUND", `${context}: error.code`);
-  assert.equal(error.message, "Note not found", `${context}: error.message`);
+  assert.equal(
+    error.message,
+    "Data tidak ditemukan.",
+    `${context}: error.message`,
+  );
   if (directApi) {
     assert.equal(
       error.requestId,
