@@ -17,7 +17,7 @@ web-lint:
 
 test: api-test web-test
 api-test:
-	cd api && go test ./...
+	cd api && go test -count=1 ./...
 web-test:
 	cd web && pnpm test
 
