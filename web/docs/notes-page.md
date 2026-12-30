@@ -88,3 +88,7 @@ yang bukan milik permintaan terbaru.
   nama aksesibel unik, keyboard/focus ring/target sentuh 44px, larangan aksi
   hover-only, serta struktur grid dan wrapping pada 360x800, 768x1024, dan
   1280x800.
+- `web/tests/notes-acceptance.test.mjs`: suite penerimaan per AC-01 sampai
+  AC-09 yang menggabungkan controller, API client, mock `fetch`
+  deterministik, SSR komponen, dan pemeriksaan source; lihat pemetaan lengkap
+  di `web/docs/notes-ui-test-matrix.md`.
