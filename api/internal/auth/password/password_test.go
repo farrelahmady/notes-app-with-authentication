@@ -76,7 +76,7 @@ func TestHashUsesUniqueSaltAndDiffersForSamePassword(t *testing.T) {
 }
 
 func TestVerifyCorrectAndIncorrectPassword(t *testing.T) {
-	const secret = "s3cret-password"
+	const secret = "correct horse battery staple"
 	encoded, err := Hash(secret)
 	if err != nil {
 		t.Fatalf("Hash() error = %v", err)
