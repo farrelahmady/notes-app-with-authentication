@@ -14,11 +14,11 @@ import (
 const (
 	CodeValidationError    = "VALIDATION_ERROR"
 	CodeInvalidCredentials = "INVALID_CREDENTIALS"
-	CodeUnauthorized       = "UNAUTHORIZED"
+	CodeUnauthorized       = "UNAUTHENTICATED"
 	// CodeUnauthenticated is retained as a compatibility alias for
 	// CodeUnauthorized.
 	CodeUnauthenticated    = CodeUnauthorized
-	CodeNotFound           = "not_found"
+	CodeNotFound           = "NOT_FOUND"
 	CodeEmailAlreadyExists = "EMAIL_ALREADY_EXISTS"
 	// CodeConflict is retained as a compatibility alias for EmailConflict.
 	CodeConflict         = CodeEmailAlreadyExists
@@ -118,9 +118,10 @@ func InvalidCredentials() *APIError {
 	}
 }
 
-// Unauthenticated returns the generic 401 UNAUTHORIZED error used for missing
-// and invalid sessions. Missing, malformed, unknown, revoked, and expired
-// sessions intentionally produce the same code, message, and no details.
+// Unauthenticated returns the generic 401 UNAUTHENTICATED error used for
+// missing and invalid sessions. Missing, malformed, unknown, revoked, and
+// expired sessions intentionally produce the same code, message, and no
+// details.
 func Unauthenticated() *APIError {
 	return &APIError{
 		Status:  http.StatusUnauthorized,
@@ -129,7 +130,7 @@ func Unauthenticated() *APIError {
 	}
 }
 
-// NotFound returns a 404 not_found error. It deliberately accepts no resource
+// NotFound returns a 404 NOT_FOUND error. It deliberately accepts no resource
 // identifier or reason so missing resources and resources owned by another user
 // are indistinguishable.
 func NotFound() *APIError {

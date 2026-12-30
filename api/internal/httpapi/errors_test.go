@@ -62,14 +62,14 @@ func TestWriteErrorContract(t *testing.T) {
 			name:    "unauthenticated",
 			apiErr:  Unauthenticated(),
 			status:  http.StatusUnauthorized,
-			code:    "UNAUTHORIZED",
+			code:    "UNAUTHENTICATED",
 			message: "Authentication required",
 		},
 		{
 			name:    "not found",
 			apiErr:  NotFound(),
 			status:  http.StatusNotFound,
-			code:    "not_found",
+			code:    "NOT_FOUND",
 			message: "Resource not found.",
 		},
 		{
@@ -239,7 +239,7 @@ func TestNotFoundIsOpaqueAndIndistinguishable(t *testing.T) {
 		t.Fatalf("404 body leaked resource identifier: %s", missingRec.Body.String())
 	}
 	decoded := decodeEnvelope(t, missingRec.Body.Bytes())
-	if decoded.Error["code"] != "not_found" || decoded.Error["message"] != "Resource not found." {
+	if decoded.Error["code"] != "NOT_FOUND" || decoded.Error["message"] != "Resource not found." {
 		t.Fatalf("unexpected 404 envelope: %#v", decoded.Error)
 	}
 	if _, hasDetails := decoded.Error["details"]; hasDetails {

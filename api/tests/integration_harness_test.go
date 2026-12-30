@@ -244,6 +244,7 @@ func verifyIntegrationSchema(ctx context.Context, db *sql.DB) error {
 		{table: "sessions", column: "user_id"},
 		{table: "sessions", column: "token_hash"},
 		{table: "sessions", column: "expires_at"},
+		{table: "sessions", column: "revoked_at"},
 		{table: "notes", column: "id"},
 		{table: "notes", column: "user_id"},
 		{table: "notes", column: "title"},

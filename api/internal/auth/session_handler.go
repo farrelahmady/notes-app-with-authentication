@@ -33,9 +33,10 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) {
 }
 
 // Logout handles POST /api/v1/auth/logout. It is only reachable behind
-// RequireSession and revokes exactly the current session from the Principal,
-// leaving other sessions untouched. On success it clears the session cookie
-// with the same name, Path, and Domain as login and returns data:null.
+// RequireSession and revokes exactly the current session from the Principal by
+// recording revoked_at, leaving other sessions untouched. On success it clears
+// the session cookie with the same name, Path, and Domain as login and returns
+// 204 No Content with an empty body.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -55,5 +56,5 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.SetCookie(w, ClearSessionCookie(r, h.service.SessionConfig()))
-	httpapi.WriteSuccess(w, r, http.StatusOK, nil)
+	w.WriteHeader(http.StatusNoContent)
 }

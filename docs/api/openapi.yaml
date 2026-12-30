@@ -117,9 +117,9 @@ paths:
         session owner. Identity is derived solely from the server-side session;
         query, header, path, or body values cannot select another user.
         Missing, empty, malformed, unknown, revoked, and expired sessions all
-        return the same generic 401 UNAUTHORIZED envelope. The response never
-        includes passwords, password hashes, session tokens, token hashes, or
-        cookie values.
+        return the same generic 401 UNAUTHENTICATED envelope. The response
+        never includes passwords, password hashes, session tokens, token
+        hashes, or cookie values.
       security:
         - cookieAuth: []
       responses:
@@ -145,29 +145,27 @@ paths:
       description: >-
         Protected endpoint. Requires an active session cookie. Revokes only
         the current session row scoped to the session id and user id from the
-        authenticated principal; other sessions of the same user and sessions
-        of other users remain active. A row already removed by a concurrent
-        request is treated idempotently. On success returns 200 with data:null
-        and sends a Set-Cookie header that clears the session cookie. On
-        failure no success is claimed and no clearing cookie is sent.
+        authenticated principal by setting revoked_at; other sessions of the
+        same user and sessions of other users remain active. A row already
+        revoked by a concurrent request is treated idempotently. On success
+        returns 204 No Content with an empty body and sends a Set-Cookie header
+        that clears the session cookie. Replaying the old session cookie after
+        logout returns 401 UNAUTHENTICATED. On failure no success is claimed
+        and no clearing cookie is sent.
       security:
         - cookieAuth: []
       responses:
-        "200":
+        "204":
           description: >-
-            Logout succeeded (200). Deletes only the caller's current session,
-            returns data:null with meta.requestId, and clears the session
-            cookie with the same name, Path, and Domain as login. The response
+            Logout succeeded (204 No Content). Revokes only the caller's
+            current session server-side and clears the session cookie with the
+            same name, Path, and Domain as login. The response has no body and
             never contains a session token or token hash.
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
             Set-Cookie:
               $ref: '#/components/headers/ClearSessionCookie'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LogoutResponse'
         "401":
           $ref: '#/components/responses/Unauthorized'
         "500":
@@ -274,7 +272,8 @@ paths:
         A note owned by the session user returns 200 with the Note. A note that
         does not exist, belongs to another user, or has an invalid path id all
         return the identical 404 NOT_FOUND response with message "Note not
-        found" and no details or note data.
+        found" and no details or note data. The failure shape is identical for
+        GET, PUT, PATCH, and DELETE.
       security:
         - cookieAuth: []
       parameters:
@@ -306,6 +305,53 @@ paths:
       summary: Replace one of the authenticated user's notes
       description: >-
         Protected endpoint. Full replacement of title and content for a note
+        owned by the session user. Payload validation follows the same rules as
+        create and runs before lookup or mutation. Ownership and id cannot be
+        changed by the payload; unknown fields (including id and user_id) are
+        ignored. A missing note, another user's note, or an invalid path id all
+        return the identical 404 NOT_FOUND response and modify nothing.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Note identifier encoded as a decimal string.
+          schema:
+            type: string
+            pattern: '^[0-9]+$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteWriteRequest'
+      responses:
+        "200":
+          description: >-
+            Note replaced (200). Preserves id, user_id, and created_at, updates
+            title/content/updated_at, and includes meta.requestId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResponse'
+        "400":
+          $ref: '#/components/responses/NoteValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NoteNotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      operationId: patchNote
+      summary: Replace one of the authenticated user's notes
+      description: >-
+        Protected endpoint. Supports the same full replacement semantics,
+        validation, ownership lookup, and response shape as PUT for a note
         owned by the session user. Payload validation follows the same rules as
         create and runs before lookup or mutation. Ownership and id cannot be
         changed by the payload; unknown fields (including id and user_id) are
@@ -443,7 +489,7 @@ components:
           type: string
           description: >-
             Stable machine-readable error code (for example VALIDATION_ERROR,
-            INVALID_CREDENTIALS, UNAUTHORIZED, NOT_FOUND,
+            INVALID_CREDENTIALS, UNAUTHENTICATED, NOT_FOUND,
             EMAIL_ALREADY_EXISTS, INTERNAL_ERROR).
         message:
           type: string
@@ -552,16 +598,6 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/UserPublic'
-        meta:
-          $ref: '#/components/schemas/ResponseMeta'
-    LogoutResponse:
-      type: object
-      required: [data, meta]
-      additionalProperties: false
-      properties:
-        data:
-          type: "null"
-          description: Logout has no payload; data is always null.
         meta:
           $ref: '#/components/schemas/ResponseMeta'
     Note:
@@ -696,9 +732,9 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
       description: >-
-        Authentication is required (401 UNAUTHORIZED). Missing, empty,
+        Authentication is required (401 UNAUTHENTICATED). Missing, empty,
         malformed, unknown, revoked, and expired sessions all produce the
-        identical envelope with code UNAUTHORIZED, message "Authentication
+        identical envelope with code UNAUTHENTICATED, message "Authentication
         required", matching requestId, and no details.
       headers:
         Cache-Control:
@@ -708,7 +744,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     NotFound:
-      description: Resource not found (404 not_found). A missing resource and a resource owned by another user produce the same status, code, message, and body shape with no details or resource identifiers, preventing information leakage.
+      description: Resource not found (404 NOT_FOUND). A missing resource and a resource owned by another user produce the same status, code, message, and body shape with no details or resource identifiers, preventing information leakage.
       content:
         application/json:
           schema:

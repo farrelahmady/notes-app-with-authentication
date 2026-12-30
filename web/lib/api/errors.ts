@@ -78,7 +78,7 @@ export function fallbackErrorForStatus(status: number): {
     case 400:
       return { code: "VALIDATION_ERROR", message: "Permintaan tidak valid." };
     case 401:
-      return { code: "UNAUTHORIZED", message: "Autentikasi diperlukan." };
+      return { code: "UNAUTHENTICATED", message: "Autentikasi diperlukan." };
     case 403:
       return { code: "FORBIDDEN", message: "Akses ditolak." };
     case 404:

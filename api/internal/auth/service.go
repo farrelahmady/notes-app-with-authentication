@@ -290,13 +290,14 @@ func (s *Service) SessionUser(ctx context.Context, userID int64) (UserPublic, *h
 }
 
 // Logout revokes only the current session identified by the authenticated
-// principal. A concurrent deletion is idempotent; any database failure maps to
-// a generic 500 so the caller never claims logout succeeded.
+// principal by setting revoked_at. A concurrent revocation is idempotent; any
+// database failure maps to a generic 500 so the caller never claims logout
+// succeeded.
 func (s *Service) Logout(ctx context.Context, sessionID, userID int64) *httpapi.APIError {
 	if s == nil || s.sessionRevoker == nil {
 		return httpapi.Internal(errors.New("auth session revoker is not configured"))
 	}
-	if err := s.sessionRevoker.DeleteByIDForUser(ctx, sessionID, userID); err != nil {
+	if err := s.sessionRevoker.RevokeByIDForUser(ctx, sessionID, userID); err != nil {
 		return httpapi.Internal(err)
 	}
 	return nil

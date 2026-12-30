@@ -423,7 +423,7 @@ func TestNotesWriteAPIUnauthorizedFailClosedIntegration(t *testing.T) {
 	now := time.Now().UTC()
 	validToken, _ := createNotesReadTestSession(t, ctx, db, user.ID, now.Add(time.Hour))
 	revokedToken, revokedSession := createNotesReadTestSession(t, ctx, db, user.ID, now.Add(time.Hour))
-	if _, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, revokedSession.ID); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE sessions SET revoked_at = now() WHERE id = $1`, revokedSession.ID); err != nil {
 		t.Fatalf("revoke session: %v", err)
 	}
 	expiredToken, _ := createNotesReadTestSession(t, ctx, db, user.ID, now.Add(-time.Minute))

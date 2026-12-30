@@ -31,7 +31,7 @@ func TestRouterJSONFallbacks(t *testing.T) {
 			method:  http.MethodGet,
 			path:    "/missing",
 			status:  http.StatusNotFound,
-			code:    "not_found",
+			code:    "NOT_FOUND",
 			message: "Resource not found.",
 		},
 		{

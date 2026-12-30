@@ -118,8 +118,8 @@ func assertSessionMiddlewareUnauthorized(t *testing.T, rec *httptest.ResponseRec
 	if len(errorObject) != 3 {
 		t.Fatalf("401 error keys = %v, want only code, message, requestId", errorObject)
 	}
-	if errorObject["code"] != "UNAUTHORIZED" {
-		t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
+	if errorObject["code"] != "UNAUTHENTICATED" {
+		t.Fatalf("error.code = %v, want UNAUTHENTICATED", errorObject["code"])
 	}
 	if errorObject["message"] != "Authentication required" {
 		t.Fatalf("error.message = %v, want Authentication required", errorObject["message"])
@@ -150,7 +150,7 @@ func TestRequireSessionRejectsInvalidSessionVariantsIntegration(t *testing.T) {
 		t.Fatalf("GenerateToken revoked: %v", err)
 	}
 	revoked := createSessionMiddlewareTestSession(t, ctx, db, user.ID, revokedToken, now.Add(time.Hour))
-	if _, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, revoked.ID); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE sessions SET revoked_at = now() WHERE id = $1`, revoked.ID); err != nil {
 		t.Fatalf("revoke session: %v", err)
 	}
 
@@ -408,8 +408,8 @@ func TestStoreFindActiveByTokenHashIntegration(t *testing.T) {
 		t.Fatalf("FindActiveByTokenHash unknown error = %v, want ErrSessionNotFound", err)
 	}
 
-	if _, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, created.ID); err != nil {
-		t.Fatalf("delete session: %v", err)
+	if _, err := db.ExecContext(ctx, `UPDATE sessions SET revoked_at = now() WHERE id = $1`, created.ID); err != nil {
+		t.Fatalf("revoke session: %v", err)
 	}
 	if _, err := repo.FindActiveByTokenHash(ctx, session.HashToken(token), time.Now().UTC()); !errors.Is(err, store.ErrSessionNotFound) {
 		t.Fatalf("FindActiveByTokenHash revoked error = %v, want ErrSessionNotFound", err)

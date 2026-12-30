@@ -160,10 +160,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteSuccess(w, r, http.StatusCreated, toNoteResponse(record))
 }
 
-// Update handles PUT /api/v1/notes/{id}. The payload is validated before any
-// lookup or mutation, the owner comes exclusively from the session, and a
-// missing note, another user's note, or an invalid id all map to the same
-// opaque 404 NOT_FOUND response.
+// Update handles PUT and PATCH /api/v1/notes/{id}. The payload is validated
+// before any lookup or mutation, the owner comes exclusively from the session,
+// and a missing note, another user's note, or an invalid id all map to the
+// same opaque 404 NOT_FOUND response.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 

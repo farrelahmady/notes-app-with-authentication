@@ -52,6 +52,7 @@ func NewRouterWithConfig(users auth.UserRepository, cfg config.SessionConfig, no
 		r.Post("/api/v1/notes", notesHandler.Create)
 		r.Get("/api/v1/notes/{id}", notesHandler.Get)
 		r.Put("/api/v1/notes/{id}", notesHandler.Update)
+		r.Patch("/api/v1/notes/{id}", notesHandler.Update)
 		r.Delete("/api/v1/notes/{id}", notesHandler.Delete)
 	})
 

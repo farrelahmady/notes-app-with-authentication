@@ -18,11 +18,14 @@ const selectActiveSessionByTokenHashSQL = `
 	SELECT s.id, s.user_id
 	FROM sessions s
 	JOIN users u ON u.id = s.user_id
-	WHERE s.token_hash = $1 AND s.expires_at > $2`
+	WHERE s.token_hash = $1
+		AND s.revoked_at IS NULL
+		AND s.expires_at > $2`
 
-const deleteSessionByIDForUserSQL = `
-	DELETE FROM sessions
-	WHERE id = $1 AND user_id = $2`
+const revokeSessionByIDForUserSQL = `
+	UPDATE sessions
+	SET revoked_at = now()
+	WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`
 
 // CreateSession stores a session for userID with the supplied 32-byte SHA-256
 // token digest and expiry time. The digest is persisted as lowercase hex in
@@ -63,10 +66,10 @@ func (s *Store) CreateSession(
 }
 
 // FindActiveByTokenHash returns the session whose SHA-256 token digest matches
-// tokenHash and whose expires_at is strictly after now (UTC). It returns
-// ErrSessionNotFound when no active session matches so unknown, revoked, and
-// expired sessions are indistinguishable, and ErrInternal for any database
-// failure.
+// tokenHash, whose revoked_at is NULL, and whose expires_at is strictly after
+// now (UTC). It returns ErrSessionNotFound when no active session matches so
+// unknown, revoked, and expired sessions are indistinguishable, and ErrInternal
+// for any database failure.
 func (s *Store) FindActiveByTokenHash(
 	ctx context.Context,
 	tokenHash [sha256.Size]byte,
@@ -90,12 +93,13 @@ func (s *Store) FindActiveByTokenHash(
 	return session, nil
 }
 
-// DeleteByIDForUser revokes exactly one session identified by sessionID and
-// owned by userID. Deleting a row that is already gone is treated as an
-// idempotent success so logout can tolerate a concurrent revocation race. Any
-// database failure returns ErrInternal.
-func (s *Store) DeleteByIDForUser(ctx context.Context, sessionID, userID int64) error {
-	if _, err := s.db.ExecContext(ctx, deleteSessionByIDForUserSQL, sessionID, userID); err != nil {
+// RevokeByIDForUser marks exactly one session identified by sessionID and
+// owned by userID as revoked by setting revoked_at once. Revoking an already
+// revoked or missing row is treated as an idempotent success so logout can
+// tolerate a concurrent revocation race. Any database failure returns
+// ErrInternal.
+func (s *Store) RevokeByIDForUser(ctx context.Context, sessionID, userID int64) error {
+	if _, err := s.db.ExecContext(ctx, revokeSessionByIDForUserSQL, sessionID, userID); err != nil {
 		return ErrInternal
 	}
 	return nil

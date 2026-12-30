@@ -16,10 +16,10 @@ const MaxSessionTokenLength = 512
 
 // RequireSession wraps a protected route with opaque server-side session
 // validation. Missing, empty, oversized, malformed, unknown, revoked, and
-// expired sessions all produce the same generic 401 UNAUTHORIZED response and
-// never call next. Database failures are passed to the global error handler as
-// 500 INTERNAL_ERROR. Valid sessions expose Principal{UserID, SessionID} in the
-// request context; the raw token is never stored there or logged.
+// expired sessions all produce the same generic 401 UNAUTHENTICATED response
+// and never call next. Database failures are passed to the global error handler
+// as 500 INTERNAL_ERROR. Valid sessions expose Principal{UserID, SessionID} in
+// the request context; the raw token is never stored there or logged.
 func RequireSession(sessions ActiveSessionRepository) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -100,7 +100,7 @@ func assertSessionAuthUnauthorized(t *testing.T, rec *httptest.ResponseRecorder,
 		t.Fatalf("401 error keys = %v, want only code, message, requestId", errorObject)
 	}
 	if errorObject["code"] != httpapi.CodeUnauthorized {
-		t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
+		t.Fatalf("error.code = %v, want UNAUTHENTICATED", errorObject["code"])
 	}
 	if errorObject["message"] != httpapi.MessageUnauthorized {
 		t.Fatalf("error.message = %v, want %q", errorObject["message"], httpapi.MessageUnauthorized)
@@ -163,7 +163,7 @@ func TestSessionStatusRejectsInvalidSessionsUniformlyIntegration(t *testing.T) {
 
 	revokedToken := newSessionAuthTestToken(t)
 	revoked := createSessionAuthTestSession(t, ctx, db, user.ID, revokedToken, now.Add(time.Hour))
-	if _, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, revoked.ID); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE sessions SET revoked_at = now() WHERE id = $1`, revoked.ID); err != nil {
 		t.Fatalf("revoke session: %v", err)
 	}
 
@@ -309,11 +309,11 @@ func TestLogoutRevokesOnlyCurrentSessionAndClearsCookieIntegration(t *testing.T)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("logout status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout status = %d, want 204; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("Content-Type"); got != "application/json" {
-		t.Fatalf("Content-Type = %q, want application/json", got)
+	if rec.Body.Len() != 0 {
+		t.Fatalf("logout body = %q, want empty body for 204", rec.Body.String())
 	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("Cache-Control = %q, want no-store", got)
@@ -321,18 +321,6 @@ func TestLogoutRevokesOnlyCurrentSessionAndClearsCookieIntegration(t *testing.T)
 	headerID := rec.Header().Get(httpapi.RequestIDHeader)
 	if len(headerID) != 32 {
 		t.Fatalf("X-Request-ID = %q, want 32 chars", headerID)
-	}
-	envelope := decodeRegisterJSON(t, rec.Body.Bytes())
-	if len(envelope) != 2 {
-		t.Fatalf("logout envelope keys = %v, want data and meta", envelope)
-	}
-	data, hasData := envelope["data"]
-	if !hasData || data != nil {
-		t.Fatalf("logout data = %#v (present=%v), want explicit null", data, hasData)
-	}
-	meta, ok := envelope["meta"].(map[string]any)
-	if !ok || len(meta) != 1 || meta["requestId"] != headerID {
-		t.Fatalf("logout meta = %#v, want requestId %q", envelope["meta"], headerID)
 	}
 	assertNoInternalLeak(t, rec.Body.String(),
 		currentToken,
@@ -389,12 +377,12 @@ func TestLogoutRevokesOnlyCurrentSessionAndClearsCookieIntegration(t *testing.T)
 		t.Fatalf("cookie.Expires = %v, want a past timestamp", cookie.Expires)
 	}
 
-	var currentRows int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE id = $1`, currentSession.ID).Scan(&currentRows); err != nil {
-		t.Fatalf("count current session: %v", err)
+	var currentRevoked sql.NullTime
+	if err := db.QueryRowContext(ctx, `SELECT revoked_at FROM sessions WHERE id = $1`, currentSession.ID).Scan(&currentRevoked); err != nil {
+		t.Fatalf("load current session after logout: %v", err)
 	}
-	if currentRows != 0 {
-		t.Fatalf("current session rows after logout = %d, want 0", currentRows)
+	if !currentRevoked.Valid {
+		t.Fatal("current session revoked_at after logout is NULL, want revoked timestamp")
 	}
 	for _, survivor := range []struct {
 		name string
@@ -403,12 +391,12 @@ func TestLogoutRevokesOnlyCurrentSessionAndClearsCookieIntegration(t *testing.T)
 		{name: "same user other session", id: sameUserOtherSession.ID},
 		{name: "other user session", id: otherUserSession.ID},
 	} {
-		var rows int
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE id = $1`, survivor.id).Scan(&rows); err != nil {
-			t.Fatalf("count %s: %v", survivor.name, err)
+		var revoked sql.NullTime
+		if err := db.QueryRowContext(ctx, `SELECT revoked_at FROM sessions WHERE id = $1`, survivor.id).Scan(&revoked); err != nil {
+			t.Fatalf("load %s: %v", survivor.name, err)
 		}
-		if rows != 1 {
-			t.Fatalf("%s rows after logout = %d, want 1", survivor.name, rows)
+		if revoked.Valid {
+			t.Fatalf("%s revoked_at after logout = %v, want NULL", survivor.name, revoked.Time)
 		}
 	}
 
@@ -462,8 +450,11 @@ func TestLogoutClearCookieSecureAttributeIntegration(t *testing.T) {
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("logout status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("logout status = %d, want 204; body=%s", rec.Code, rec.Body.String())
+			}
+			if rec.Body.Len() != 0 {
+				t.Fatalf("logout body = %q, want empty body", rec.Body.String())
 			}
 			rawSetCookie := rec.Header().Get("Set-Cookie")
 			if !strings.Contains(rawSetCookie, "Max-Age=0") || !strings.Contains(rawSetCookie, "HttpOnly") || !strings.Contains(rawSetCookie, "SameSite=Lax") {
@@ -481,38 +472,46 @@ func TestLogoutClearCookieSecureAttributeIntegration(t *testing.T) {
 	}
 }
 
-func TestStoreDeleteSessionByIDForUserIsScopedAndIdempotentIntegration(t *testing.T) {
+func TestStoreRevokeSessionByIDForUserIsScopedAndIdempotentIntegration(t *testing.T) {
 	ctx, db := newStoreTestDB(t)
 	repo := store.New(db)
-	owner := createSessionAuthTestUser(t, ctx, db, "store.delete.owner")
-	other := createSessionAuthTestUser(t, ctx, db, "store.delete.other")
+	owner := createSessionAuthTestUser(t, ctx, db, "store.revoke.owner")
+	other := createSessionAuthTestUser(t, ctx, db, "store.revoke.other")
 
 	token := newSessionAuthTestToken(t)
 	created := createSessionAuthTestSession(t, ctx, db, owner.ID, token, time.Now().UTC().Add(time.Hour))
 
-	// Wrong user ID must not delete the owner's session.
-	if err := repo.DeleteByIDForUser(ctx, created.ID, other.ID); err != nil {
-		t.Fatalf("DeleteByIDForUser wrong user error = %v", err)
+	// Wrong user ID must not revoke the owner's session.
+	if err := repo.RevokeByIDForUser(ctx, created.ID, other.ID); err != nil {
+		t.Fatalf("RevokeByIDForUser wrong user error = %v", err)
 	}
-	var rows int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE id = $1`, created.ID).Scan(&rows); err != nil {
-		t.Fatalf("count session after wrong-user delete: %v", err)
+	var revoked sql.NullTime
+	if err := db.QueryRowContext(ctx, `SELECT revoked_at FROM sessions WHERE id = $1`, created.ID).Scan(&revoked); err != nil {
+		t.Fatalf("load session after wrong-user revoke: %v", err)
 	}
-	if rows != 1 {
-		t.Fatalf("session rows after wrong-user delete = %d, want 1", rows)
+	if revoked.Valid {
+		t.Fatalf("revoked_at after wrong-user revoke = %v, want NULL", revoked.Time)
 	}
 
-	if err := repo.DeleteByIDForUser(ctx, created.ID, owner.ID); err != nil {
-		t.Fatalf("DeleteByIDForUser owner error = %v", err)
+	if err := repo.RevokeByIDForUser(ctx, created.ID, owner.ID); err != nil {
+		t.Fatalf("RevokeByIDForUser owner error = %v", err)
 	}
-	if err := repo.DeleteByIDForUser(ctx, created.ID, owner.ID); err != nil {
-		t.Fatalf("DeleteByIDForUser repeated error = %v, want idempotent nil", err)
+	var firstRevokedAt time.Time
+	if err := db.QueryRowContext(ctx, `SELECT revoked_at FROM sessions WHERE id = $1`, created.ID).Scan(&firstRevokedAt); err != nil {
+		t.Fatalf("load session after owner revoke: %v", err)
 	}
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE id = $1`, created.ID).Scan(&rows); err != nil {
-		t.Fatalf("count session after delete: %v", err)
+	if firstRevokedAt.IsZero() {
+		t.Fatal("revoked_at after owner revoke is zero, want timestamp")
 	}
-	if rows != 0 {
-		t.Fatalf("session rows after owner delete = %d, want 0", rows)
+	if err := repo.RevokeByIDForUser(ctx, created.ID, owner.ID); err != nil {
+		t.Fatalf("RevokeByIDForUser repeated error = %v, want idempotent nil", err)
+	}
+	var repeatedRevokedAt time.Time
+	if err := db.QueryRowContext(ctx, `SELECT revoked_at FROM sessions WHERE id = $1`, created.ID).Scan(&repeatedRevokedAt); err != nil {
+		t.Fatalf("load session after repeated revoke: %v", err)
+	}
+	if !repeatedRevokedAt.Equal(firstRevokedAt) {
+		t.Fatalf("repeated revoke changed revoked_at: got %v, want %v", repeatedRevokedAt, firstRevokedAt)
 	}
 }
 
@@ -529,11 +528,11 @@ func (f failingSessionAuthRepository) GetPublicUserByID(ctx context.Context, use
 	return f.Store.GetPublicUserByID(ctx, userID)
 }
 
-func (f failingSessionAuthRepository) DeleteByIDForUser(ctx context.Context, sessionID, userID int64) error {
+func (f failingSessionAuthRepository) RevokeByIDForUser(ctx context.Context, sessionID, userID int64) error {
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
-	return f.Store.DeleteByIDForUser(ctx, sessionID, userID)
+	return f.Store.RevokeByIDForUser(ctx, sessionID, userID)
 }
 
 func TestSessionAndLogoutDatabaseFailuresReturnGeneric500Integration(t *testing.T) {
@@ -571,12 +570,12 @@ func TestSessionAndLogoutDatabaseFailuresReturnGeneric500Integration(t *testing.
 		assertNoInternalLeak(t, rec.Body.String(), token, user.Email, "public user lookup failed", "SQL")
 	})
 
-	t.Run("logout delete failure", func(t *testing.T) {
+	t.Run("logout revoke failure", func(t *testing.T) {
 		token := newSessionAuthTestToken(t)
 		created := createSessionAuthTestSession(t, ctx, db, user.ID, token, time.Now().UTC().Add(time.Hour))
 		repo := failingSessionAuthRepository{
 			Store:     store.New(db),
-			deleteErr: errors.New("delete session failed SQL detail"),
+			deleteErr: errors.New("revoke session failed SQL detail"),
 		}
 		router := app.NewRouterWithConfig(repo, config.SessionConfig{TTL: time.Hour, CookieSecure: false})
 		rec := performSessionAuthRequest(router, http.MethodPost, "/api/v1/auth/logout", token, true)
@@ -599,14 +598,14 @@ func TestSessionAndLogoutDatabaseFailuresReturnGeneric500Integration(t *testing.
 		if errorObject["requestId"] != headerID {
 			t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
 		}
-		assertNoInternalLeak(t, rec.Body.String(), token, user.Email, "delete session failed", "SQL")
+		assertNoInternalLeak(t, rec.Body.String(), token, user.Email, "revoke session failed", "SQL")
 
-		var rows int
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE id = $1`, created.ID).Scan(&rows); err != nil {
-			t.Fatalf("count session after failed logout: %v", err)
+		var revoked sql.NullTime
+		if err := db.QueryRowContext(ctx, `SELECT revoked_at FROM sessions WHERE id = $1`, created.ID).Scan(&revoked); err != nil {
+			t.Fatalf("load session after failed logout: %v", err)
 		}
-		if rows != 1 {
-			t.Fatalf("session rows after failed logout = %d, want 1", rows)
+		if revoked.Valid {
+			t.Fatalf("revoked_at after failed logout = %v, want NULL", revoked.Time)
 		}
 	})
 }

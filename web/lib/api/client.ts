@@ -131,6 +131,12 @@ export async function apiRequest<T>(
   const requestIdHeader = response.headers.get("x-request-id");
 
   if (response.ok) {
+    if (response.status === 204) {
+      if (authMode === "logout") {
+        return { data: null as T };
+      }
+      throw invalidResponseError(response.status, requestIdHeader);
+    }
     const payload = safeJsonParse(bodyText);
     const success = parseSuccessEnvelope<T>(payload);
     if (!success) {

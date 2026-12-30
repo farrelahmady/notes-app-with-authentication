@@ -15,8 +15,9 @@ type ActiveSessionRepository interface {
 	FindActiveByTokenHash(ctx context.Context, tokenHash [sha256.Size]byte, now time.Time) (store.Session, error)
 }
 
-// SessionRevoker deletes a single session scoped to its owning user so logout
-// never affects other sessions of the same user or sessions of other users.
+// SessionRevoker revokes a single session scoped to its owning user by
+// recording revoked_at so logout never affects other sessions of the same user
+// or sessions of other users.
 type SessionRevoker interface {
-	DeleteByIDForUser(ctx context.Context, sessionID, userID int64) error
+	RevokeByIDForUser(ctx context.Context, sessionID, userID int64) error
 }

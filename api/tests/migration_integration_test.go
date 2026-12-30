@@ -215,6 +215,7 @@ func assertIndexes(t *testing.T, db *sql.DB) {
 		{"users_email_lower_uidx", true, []string{"lower(email)", "users"}},
 		{"sessions_token_hash_uidx", true, []string{"token_hash", "sessions"}},
 		{"sessions_user_id_idx", false, []string{"(user_id)", "sessions"}},
+		{"sessions_user_id_expires_at_idx", false, []string{"(user_id, expires_at)", "sessions"}},
 		{"notes_user_id_idx", false, []string{"(user_id)", "notes"}},
 		{"notes_user_id_updated_at_id_idx", false, []string{"(user_id, updated_at desc, id desc)", "notes"}},
 	}
@@ -320,7 +321,7 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 
 	// Tables and mandatory columns.
 	userColumns := assertColumns(t, tempDB, "users", []string{"id", "email", "password_hash", "created_at", "updated_at"})
-	sessionColumns := assertColumns(t, tempDB, "sessions", []string{"id", "user_id", "token_hash", "expires_at", "created_at"})
+	sessionColumns := assertColumns(t, tempDB, "sessions", []string{"id", "user_id", "token_hash", "expires_at", "created_at", "revoked_at"})
 	noteColumns := assertColumns(t, tempDB, "notes", []string{"id", "user_id", "title", "content", "created_at", "updated_at"})
 
 	assertIdentityColumn(t, userColumns, "users", "id")
@@ -371,6 +372,9 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 	}
 	if sessionColumns["user_id"].dataType != "bigint" {
 		t.Errorf("sessions.user_id: expected bigint, got %s", sessionColumns["user_id"].dataType)
+	}
+	if revokedAt := sessionColumns["revoked_at"]; revokedAt.dataType != "timestamp with time zone" || revokedAt.nullable != "YES" {
+		t.Errorf("sessions.revoked_at: expected nullable TIMESTAMPTZ, got %+v", revokedAt)
 	}
 	if noteColumns["user_id"].dataType != "bigint" {
 		t.Errorf("notes.user_id: expected bigint, got %s", noteColumns["user_id"].dataType)
@@ -445,6 +449,23 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 	}
 	if sessionID <= 0 {
 		t.Errorf("expected generated session id > 0, got %d", sessionID)
+	}
+	var initialRevokedAt sql.NullTime
+	if err := tempDB.QueryRow(`SELECT revoked_at FROM sessions WHERE id = $1`, sessionID).Scan(&initialRevokedAt); err != nil {
+		t.Fatalf("query initial session revoked_at: %v", err)
+	}
+	if initialRevokedAt.Valid {
+		t.Errorf("new session revoked_at = %v, want NULL", initialRevokedAt.Time)
+	}
+	if _, err := tempDB.Exec(`UPDATE sessions SET revoked_at = now() WHERE id = $1`, sessionID); err != nil {
+		t.Fatalf("revoke session: %v", err)
+	}
+	var storedRevokedAt sql.NullTime
+	if err := tempDB.QueryRow(`SELECT revoked_at FROM sessions WHERE id = $1`, sessionID).Scan(&storedRevokedAt); err != nil {
+		t.Fatalf("query revoked session revoked_at: %v", err)
+	}
+	if !storedRevokedAt.Valid || storedRevokedAt.Time.IsZero() {
+		t.Error("session revoked_at after update is not populated")
 	}
 
 	_, err = tempDB.Exec(`

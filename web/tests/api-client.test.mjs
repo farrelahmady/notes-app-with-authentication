@@ -295,6 +295,22 @@ test("mode auth none tidak memicu session-expired, session memicu event, logout 
   }
 });
 
+test("logout 204 No Content tanpa body JSON dianggap sukses", async () => {
+  let captured;
+  const result = await apiRequest("/auth/logout", {
+    method: "POST",
+    authMode: "logout",
+    fetchImpl: async (url, init) => {
+      captured = { url, init };
+      return new Response(null, { status: 204 });
+    },
+  });
+  assert.deepEqual(result, { data: null });
+  assert.equal(captured.url, "/api/v1/auth/logout");
+  assert.equal(captured.init.method, "POST");
+  assert.equal(captured.init.credentials, "include");
+});
+
 test("adapter auth memakai operationId/path OpenAPI dan tidak membocorkan password ke URL atau log", async () => {
   const capturedCalls = [];
   let logged = false;
