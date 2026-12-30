@@ -216,6 +216,7 @@ func assertIndexes(t *testing.T, db *sql.DB) {
 		{"sessions_token_hash_uidx", true, []string{"token_hash", "sessions"}},
 		{"sessions_user_id_idx", false, []string{"(user_id)", "sessions"}},
 		{"notes_user_id_idx", false, []string{"(user_id)", "notes"}},
+		{"notes_user_id_updated_at_id_idx", false, []string{"(user_id, updated_at desc, id desc)", "notes"}},
 	}
 	for _, check := range checks {
 		def, ok := indexes[check.name]
@@ -252,14 +253,14 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load migrations: %v", err)
 	}
-	var schemaMigration *migrate.Migration
+	foundBaseSchema := false
 	for i := range migrations {
 		if migrations[i].Name == "create_users_sessions_notes" {
-			schemaMigration = &migrations[i]
+			foundBaseSchema = true
 			break
 		}
 	}
-	if schemaMigration == nil {
+	if !foundBaseSchema {
 		t.Fatal("expected a create_users_sessions_notes migration")
 	}
 
@@ -304,8 +305,9 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 		}
 	}
 	latest := statuses[len(statuses)-1]
-	if latest.Version != schemaMigration.Version || !latest.Applied {
-		t.Errorf("latest version should be %06d applied, got %06d applied=%v", schemaMigration.Version, latest.Version, latest.Applied)
+	latestMigration := migrations[len(migrations)-1]
+	if latest.Version != latestMigration.Version || !latest.Applied {
+		t.Errorf("latest version should be %06d applied, got %06d applied=%v", latestMigration.Version, latest.Version, latest.Applied)
 	}
 
 	var recorded int
@@ -372,6 +374,29 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 	}
 	if noteColumns["user_id"].dataType != "bigint" {
 		t.Errorf("notes.user_id: expected bigint, got %s", noteColumns["user_id"].dataType)
+	}
+
+	// Notes ownership schema: FK to users with cascade, and no non-empty
+	// content constraint (empty content is valid per the notes contract).
+	var notesFKDef string
+	if err := tempDB.QueryRow(`
+		SELECT pg_get_constraintdef(oid)
+		FROM pg_constraint
+		WHERE conrelid = 'notes'::regclass AND conname = 'notes_user_id_fkey'`).Scan(&notesFKDef); err != nil {
+		t.Fatalf("query notes user_id foreign key: %v", err)
+	}
+	if !strings.Contains(notesFKDef, "REFERENCES users(id)") || !strings.Contains(notesFKDef, "ON DELETE CASCADE") {
+		t.Errorf("notes_user_id_fkey = %q, want REFERENCES users(id) ON DELETE CASCADE", notesFKDef)
+	}
+	var contentCheckCount int
+	if err := tempDB.QueryRow(`
+		SELECT count(*)
+		FROM pg_constraint
+		WHERE conrelid = 'notes'::regclass AND conname = 'notes_content_check'`).Scan(&contentCheckCount); err != nil {
+		t.Fatalf("query notes content check constraint: %v", err)
+	}
+	if contentCheckCount != 0 {
+		t.Error("notes_content_check must be removed so empty content is valid")
 	}
 
 	// No plaintext password or raw token columns.
@@ -447,7 +472,8 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 		VALUES ($1, 'token-hash-no-expiry', NULL)`, userID)
 	expectPGError(t, err, "23502")
 
-	// Notes: insert, blank content rejection, null/missing user rejection.
+	// Notes: insert, empty content allowed, blank title rejection, null/missing
+	// user rejection.
 	var noteID int64
 	if err := tempDB.QueryRow(`
 		INSERT INTO notes (user_id, title, content)
@@ -459,10 +485,25 @@ func TestMigrationSchemaIntegration(t *testing.T) {
 		t.Errorf("expected generated note id > 0, got %d", noteID)
 	}
 
+	var emptyContentNoteID int64
+	if err := tempDB.QueryRow(`
+		INSERT INTO notes (user_id, title, content)
+		VALUES ($1, 'Empty content', '')
+		RETURNING id`, userID).Scan(&emptyContentNoteID); err != nil {
+		t.Fatalf("insert note with empty content: %v", err)
+	}
+	var storedContent string
+	if err := tempDB.QueryRow(`SELECT content FROM notes WHERE id = $1`, emptyContentNoteID).Scan(&storedContent); err != nil {
+		t.Fatalf("query note with empty content: %v", err)
+	}
+	if storedContent != "" {
+		t.Errorf("stored content = %q, want empty string", storedContent)
+	}
+
 	_, err = tempDB.Exec(`INSERT INTO notes (user_id, title, content) VALUES ($1, '   ', 'Content')`, userID)
 	expectPGError(t, err, "23514")
-	_, err = tempDB.Exec(`INSERT INTO notes (user_id, title, content) VALUES ($1, 'Title', '   ')`, userID)
-	expectPGError(t, err, "23514")
+	_, err = tempDB.Exec(`INSERT INTO notes (user_id, title, content) VALUES ($1, 'Title', NULL)`, userID)
+	expectPGError(t, err, "23502")
 	_, err = tempDB.Exec(`INSERT INTO notes (user_id, title, content) VALUES (NULL, 'Title', 'Content')`)
 	expectPGError(t, err, "23502")
 	_, err = tempDB.Exec(`INSERT INTO notes (user_id, title, content) VALUES (999999999, 'Title', 'Content')`)
