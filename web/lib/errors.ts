@@ -23,8 +23,8 @@ export const ERROR_MESSAGES = {
   invalidCredentials: "Email atau password salah.",
   sessionExpired:
     "Sesi tidak valid atau telah berakhir. Silakan masuk kembali.",
-  notFound: "Data tidak ditemukan.",
-  notFoundDescription: "Data yang Anda cari tidak tersedia.",
+  notFound: "Catatan tidak ditemukan.",
+  notFoundDescription: "Catatan yang Anda cari tidak tersedia.",
   emailAlreadyExists: "Email sudah terdaftar.",
   invalidNoteLink: "Tautan catatan tidak valid.",
   network: "Tidak dapat terhubung ke server. Periksa koneksi Anda.",
@@ -395,17 +395,21 @@ export function mapError(
     });
   }
 
-  if (status === 401 && normalizedCode === ERROR_CODES.unauthenticated) {
+  if (status === 401) {
     const isAuthPage = AUTH_CONTEXTS.has(contextName);
-    return buildMappedError({
-      status,
-      code: normalizedCode,
-      kind: "unauthorized",
-      message: ERROR_MESSAGES.sessionExpired,
-      requiresRedirect: !isAuthPage,
-      redirectReason: isAuthPage ? null : "session",
-      retryable: false,
-    });
+    // Respons 401 apa pun pada konteks terproteksi adalah sesi berakhir,
+    // termasuk body non-envelope dengan kode fallback REQUEST_FAILED.
+    if (normalizedCode === ERROR_CODES.unauthenticated || !isAuthPage) {
+      return buildMappedError({
+        status,
+        code: normalizedCode || ERROR_CODES.unauthenticated,
+        kind: "unauthorized",
+        message: ERROR_MESSAGES.sessionExpired,
+        requiresRedirect: !isAuthPage,
+        redirectReason: isAuthPage ? null : "session",
+        retryable: false,
+      });
+    }
   }
 
   if (status === 404 && normalizedCode === ERROR_CODES.notFound) {

@@ -186,7 +186,7 @@ test("mapError memetakan 401, 404, 409, 5xx, dan fallback non-envelope sesuai ko
 
   const notFound = mapError(404, "NOT_FOUND", undefined, "note-detail");
   assert.equal(notFound.kind, "not-found");
-  assert.equal(notFound.message, "Data tidak ditemukan.");
+  assert.equal(notFound.message, "Catatan tidak ditemukan.");
   assert.deepEqual(notFound.fieldErrors, {});
 
   const conflict = mapError(
@@ -267,6 +267,6 @@ test("mapper domain memakai mapError terpusat untuk login, register, daftar, dan
     }),
   );
   assert.equal(noteNotFound.kind, "not-found");
-  assert.equal(noteNotFound.message, "Data tidak ditemukan.");
+  assert.equal(noteNotFound.message, "Catatan tidak ditemukan.");
   assert.ok(!JSON.stringify(noteNotFound).includes("secret.internal"));
 });

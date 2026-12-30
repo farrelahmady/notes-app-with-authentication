@@ -24,7 +24,7 @@ export function NoteNotFoundState({
   return (
     <div className={`w-full min-w-0${className ? ` ${className}` : ""}`}>
       <StatePanel
-        title="Data tidak ditemukan"
+        title="Catatan tidak ditemukan"
         headingId={headingId}
         actions={
           <Link href={backHref} className={BACK_LINK_CLASS}>

@@ -1364,8 +1364,8 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
       state: detailState,
       listHref: "/notes?q=halo",
     });
-    assert.match(detailMarkup, /Data tidak ditemukan/);
-    assert.match(detailMarkup, /Data yang Anda cari tidak tersedia\./);
+    assert.match(detailMarkup, /Catatan tidak ditemukan/);
+    assert.match(detailMarkup, /Catatan yang Anda cari tidak tersedia\./);
     assert.match(
       detailMarkup,
       /href="\/notes\?q=halo"[^>]*>Kembali ke daftar catatan<\/a>/,
@@ -1396,7 +1396,7 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
       state: editState,
       listHref: "/notes?q=halo",
     });
-    assert.match(editMarkup, /Data tidak ditemukan/);
+    assert.match(editMarkup, /Catatan tidak ditemukan/);
     assert.doesNotMatch(editMarkup, /<form|<button|Ubah catatan|Simpan/);
     assert.doesNotMatch(
       editMarkup,
@@ -1449,7 +1449,7 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
     state: updateState,
     listHref: "/notes?q=halo",
   });
-  assert.match(updateMarkup, /Data tidak ditemukan/);
+  assert.match(updateMarkup, /Catatan tidak ditemukan/);
   assert.doesNotMatch(updateMarkup, /<form|Judul rahasia|secret\.internal/);
 
   // Delete 404 setelah GET sukses.
@@ -1481,7 +1481,7 @@ test("AC-08 404 generik: catatan tidak ada, milik pengguna lain, update/delete 4
     listHref: "/notes?q=halo",
     deleteDialogOpen: false,
   });
-  assert.match(deleteMarkup, /Data tidak ditemukan/);
+  assert.match(deleteMarkup, /Catatan tidak ditemukan/);
   assert.doesNotMatch(deleteMarkup, /Rencana minggu ini|Baris pertama|Ubah|Hapus/);
 
   // Id tidak valid menjadi 400 VALIDATION_ERROR details.id tanpa request baru.
@@ -2044,7 +2044,7 @@ test("AC-11 aksesibilitas dasar: label, error ARIA, live region, dialog modal, d
   }
 
   const notFound = render(NoteNotFoundState, { backHref: "/notes?q=halo" });
-  assert.match(notFound, /Data tidak ditemukan/);
+  assert.match(notFound, /Catatan tidak ditemukan/);
   assert.doesNotMatch(notFound, /<button|<form|role="alert"/);
   assert.match(
     notFound,

@@ -152,8 +152,8 @@ test("mapper 404 NOT_FOUND dan 409 EMAIL_ALREADY_EXISTS memakai pesan kanonik ta
     "note-detail",
   );
   assert.equal(notFound.kind, "not-found");
-  assert.equal(notFound.message, "Data tidak ditemukan.");
-  assert.equal(notFound.formError, "Data tidak ditemukan.");
+  assert.equal(notFound.message, "Catatan tidak ditemukan.");
+  assert.equal(notFound.formError, "Catatan tidak ditemukan.");
   assert.deepEqual(notFound.fieldErrors, {});
   assert.equal(notFound.requiresRedirect, false);
   assert.ok(!JSON.stringify(notFound).includes("rahasia"));
@@ -204,7 +204,7 @@ test("mapper fallback non-envelope dan status tak dikenal memakai pesan umum tan
     assert.ok(!JSON.stringify(mapped).includes("secret.internal"), bodyText);
   }
 
-  for (const status of [400, 401, 404, 409]) {
+  for (const status of [400, 404, 409]) {
     const apiError = apiErrorFromResponse({
       status,
       bodyText: "service unavailable",
@@ -214,6 +214,20 @@ test("mapper fallback non-envelope dan status tak dikenal memakai pesan umum tan
     assert.equal(mapped.message, ERROR_MESSAGES.generic, `status ${status}`);
     assert.equal(mapped.requiresRedirect, false, `status ${status}`);
   }
+
+  const nonEnvelopeUnauthorized = apiErrorFromResponse({
+    status: 401,
+    bodyText: "service unavailable",
+  });
+  const mappedUnauthorized = mapError(
+    nonEnvelopeUnauthorized.status,
+    nonEnvelopeUnauthorized.code,
+    undefined,
+    "notes",
+  );
+  assert.equal(mappedUnauthorized.kind, "unauthorized");
+  assert.equal(mappedUnauthorized.message, ERROR_MESSAGES.sessionExpired);
+  assert.equal(mappedUnauthorized.requiresRedirect, true);
 
   for (const status of [418, 422, 599]) {
     const { apiError, mapped } = mappedFromEnvelope(status, {
@@ -288,7 +302,7 @@ test("mapper menolak detail internal dan tidak menyimpan details non-validasi", 
     api404.details,
     "note-detail",
   );
-  assert.equal(mapped404.message, "Data tidak ditemukan.");
+  assert.equal(mapped404.message, "Catatan tidak ditemukan.");
   assert.deepEqual(mapped404.fieldErrors, {});
   assert.ok(!JSON.stringify(mapped404).includes("secret.internal"));
   assert.ok(!JSON.stringify(mapped404).includes("Judul rahasia"));

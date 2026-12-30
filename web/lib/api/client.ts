@@ -163,15 +163,10 @@ export async function apiRequest<T>(
     requestIdHeader,
   });
 
-  // Hanya amplop kanonik 401 UNAUTHENTICATED pada endpoint terproteksi yang
-  // memicu transisi sesi. Respons non-envelope/status lain tetap dipetakan
-  // sebagai error umum tanpa redirect.
-  if (
-    response.status === 401 &&
-    authMode === "session" &&
-    apiError.hasEnvelope &&
-    apiError.code === "UNAUTHENTICATED"
-  ) {
+  // Semua 401 dari endpoint bermode session diperlakukan sebagai sesi
+  // berakhir, termasuk respons non-envelope dari proxy/gateway. Login/register
+  // memakai authMode none sehingga 401 kredensial tidak memicu transisi ini.
+  if (response.status === 401 && authMode === "session") {
     const handled = notifySessionExpired();
     if (!handled) {
       // Fallback bila event bus belum terpasang (mis. halaman di luar

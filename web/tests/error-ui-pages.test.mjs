@@ -702,7 +702,7 @@ test("detail dan edit 404 identik untuk catatan tidak ada dan milik pengguna lai
       noteId: "999001",
       payload: {
         code: "NOT_FOUND",
-        message: "Data tidak ditemukan.",
+        message: "Catatan tidak ditemukan.",
         requestId: "req-404-missing",
       },
     },
@@ -740,8 +740,8 @@ test("detail dan edit 404 identik untuk catatan tidak ada dan milik pengguna lai
       state: detailState,
       listHref: "/notes?q=halo",
     });
-    assert.match(detailMarkup, /Data tidak ditemukan/);
-    assert.match(detailMarkup, /Data yang Anda cari tidak tersedia\./);
+    assert.match(detailMarkup, /Catatan tidak ditemukan/);
+    assert.match(detailMarkup, /Catatan yang Anda cari tidak tersedia\./);
     assert.match(
       detailMarkup,
       /href="\/notes\?q=halo"[^>]*>Kembali ke daftar catatan<\/a>/,
@@ -774,7 +774,7 @@ test("detail dan edit 404 identik untuk catatan tidak ada dan milik pengguna lai
       state: editState,
       listHref: "/notes?q=halo",
     });
-    assert.match(editMarkup, /Data tidak ditemukan/);
+    assert.match(editMarkup, /Catatan tidak ditemukan/);
     assert.doesNotMatch(editMarkup, /<form|<button|<input|<textarea/);
     assert.doesNotMatch(
       editMarkup,
@@ -821,7 +821,7 @@ test("detail dan edit 404 identik untuk catatan tidak ada dan milik pengguna lai
   assert.equal(state.note, null);
   assert.deepEqual(state.initialValues, { title: "", content: "" });
   const markup = render(NoteEditorView, { state, listHref: "/notes?q=halo" });
-  assert.match(markup, /Data tidak ditemukan/);
+  assert.match(markup, /Catatan tidak ditemukan/);
   assert.doesNotMatch(markup, /Judul lama rahasia|Isi lama rahasia|Judul baru|Isi baru/);
   assertNoInternalDom(markup);
 });
@@ -937,19 +937,21 @@ test("respons non-envelope dan status tak dikenal menjadi pesan umum tanpa JSON 
     });
     await controller.activateUser(USER.id);
     const state = controller.getState();
-    assert.equal(state.phase, "error");
+    assert.equal(state.phase, "unauthorized");
     assert.deepEqual(state.notes, []);
-    assert.equal(state.error?.message, ERROR_MESSAGES.generic);
-    assert.doesNotMatch(state.error?.message ?? "", /secret\.internal|SELECT/i);
+    assert.equal(state.error, null);
     const markup = render(NotesResultsRegion, {
       state,
       onRetry: () => {},
     });
-    assert.match(markup, /role="alert"/);
-    assert.match(markup, /Permintaan tidak dapat diproses\. Silakan coba lagi\./);
+    assert.equal(markup, "");
     assert.doesNotMatch(markup, /<article|Judul lama rahasia|Isi lama rahasia/);
     assertNoInternalDom(markup, ["SELECT * FROM notes"]);
-    assert.deepEqual(recorder.events, [], "non-envelope 401 bukan sesi kanonik");
+    assert.deepEqual(
+      recorder.events,
+      ["clear", "redirect"],
+      "semua 401 pada API terproteksi memicu sesi berakhir",
+    );
   } finally {
     recorder.unsubscribe();
   }

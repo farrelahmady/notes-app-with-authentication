@@ -32,6 +32,11 @@ export function mapNotesError(error: unknown): NotesErrorMapping {
     return { kind: "ignored" };
   }
 
+  // Semua 401 pada endpoint catatan berarti sesi berakhir, bukan error umum.
+  if (error.status === 401) {
+    return { kind: "unauthorized" };
+  }
+
   const mapped = mapError(error.status, error.code, error.details, "notes");
   if (mapped.kind === "unauthorized" && mapped.requiresRedirect) {
     return { kind: "unauthorized" };

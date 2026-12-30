@@ -43,7 +43,9 @@ const AUTHENTICATED_USER = {
 
 const VIEWPORTS = [
   { name: "320x568", width: 320, height: 568 },
+  { name: "375x667", width: 375, height: 667 },
   { name: "768x1024", width: 768, height: 1024 },
+  { name: "1280x800", width: 1280, height: 800 },
   { name: "1440x900", width: 1440, height: 900 },
 ];
 
@@ -100,7 +102,7 @@ function assertFormAccessible(markup, prefix) {
   assert.doesNotMatch(markup, /aria-busy/);
 }
 
-test("audit responsif: layout fluid 320x568, 768x1024, dan 1440x900 tanpa lebar tetap atau overflow horizontal", async () => {
+test("audit responsif: layout fluid 320x568, 375x667, 768x1024, 1280x800, dan 1440x900 tanpa lebar tetap atau overflow horizontal", async () => {
   const authLayout = renderToStaticMarkup(
     React.createElement(
       AuthLayout,

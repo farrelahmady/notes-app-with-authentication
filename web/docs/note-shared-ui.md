@@ -52,9 +52,9 @@ catatan di browser storage.
 
 - `400` -> `validation` dengan `fieldErrors` hanya untuk field yang dikenal
   (`title`, `content`); nama field/ pesan internal lain diabaikan.
-- `401` -> `unauthorized` dengan `loginUrl` berisi
-  `/login?reason=session_expired&next=<path tersanitasi>`; event
-  `session-expired` terpusat dari API client tetap bekerja.
+- `401` (kode/envelope apa pun) -> `unauthorized` dengan `loginUrl` berisi
+  `/login?reason=session&next=<path tersanitasi>`; event `session-expired`
+  terpusat dari API client tetap bekerja.
 - `404` -> `not-found` dengan pesan generik `Catatan tidak ditemukan.`
 - `5xx` -> `server` (`retryable: true`) dengan pesan generik.
 - `network`/timeout/`TypeError` -> `network` (`retryable: true`) dengan pesan

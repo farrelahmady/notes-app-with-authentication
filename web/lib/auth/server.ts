@@ -130,10 +130,11 @@ export type ProtectedAccessDecision =
   | { allowed: false; redirectTo: string; reason: LoginReason };
 
 /**
- * Keputusan guard default-deny yang dipakai middleware dan protected layout.
- * Hanya status authenticated yang boleh merender konten terproteksi;
- * unavailable dan unauthenticated selalu menghasilkan redirect login dengan
- * next yang sudah disanitasi.
+ * Keputusan guard default-deny yang dipakai protected layout (guard otoritatif)
+ * dan helper pengujian. Middleware hanya fast-path keberadaan cookie. Hanya
+ * status authenticated yang boleh merender konten terproteksi; unavailable dan
+ * unauthenticated selalu menghasilkan redirect login dengan next yang sudah
+ * disanitasi.
  */
 export function decideProtectedAccess(
   result: SessionCheckResult,

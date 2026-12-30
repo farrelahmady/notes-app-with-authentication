@@ -218,22 +218,23 @@ test("AC-12 integrasi login redirect aman dan penolakan open redirect lintas lap
   }
 
   process.env.API_INTERNAL_URL = "http://api.internal:8080";
-  globalThis.fetch = async () =>
-    errorResponse(401, {
-      code: "UNAUTHENTICATED",
-      message: "Authentication required",
-      requestId: "req-401",
-    });
+  let middlewareFetches = 0;
+  globalThis.fetch = async () => {
+    middlewareFetches += 1;
+    throw new Error("middleware fast-path tidak boleh memanggil backend");
+  };
   const response = await middleware(
     new Request("https://app.example/notes/%5Cevil.example?x=1", {
       headers: { cookie: "session=opaque" },
     }),
   );
-  assert.equal(response.status, 307);
-  const location = loginLocation(response);
-  assert.equal(location.origin, "https://app.example");
-  assert.equal(location.searchParams.get("next"), "/notes");
-  assert.equal(location.searchParams.get("reason"), "expired");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("location"), null);
+  assert.equal(
+    response.headers.get("x-middleware-request-x-protected-next-path"),
+    "/notes",
+  );
+  assert.equal(middlewareFetches, 0);
 
   globalThis.fetch = async () =>
     jsonResponse({ data: { id: "u-1", email: "ada@example.com" } });
@@ -252,7 +253,9 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
   const user = { id: "user-1", email: "guard@example.com" };
 
   let captured;
+  let middlewareFetchCalls = 0;
   globalThis.fetch = async (url, init) => {
+    middlewareFetchCalls += 1;
     captured = { url: String(url), init };
     return jsonResponse({ data: user, meta: { requestId: "req-valid" } });
   };
@@ -264,6 +267,27 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
   assert.equal(allowed.status, 200);
   assert.equal(allowed.headers.get("location"), null);
   assert.equal(allowed.headers.get("cache-control"), "private, no-store");
+  assert.equal(
+    allowed.headers.get("x-middleware-request-x-protected-next-path"),
+    "/notes/42?tab=all",
+  );
+  assert.equal(
+    middlewareFetchCalls,
+    0,
+    "middleware hanya fast-path keberadaan cookie dan tidak memanggil backend",
+  );
+
+  globalThis.__authTestRequestHeaders = {
+    cookie: "session=opaque; theme=dark",
+    "x-protected-next-path": "/notes/42?tab=all",
+  };
+  globalThis.fetch = async (url, init) => {
+    captured = { url: String(url), init };
+    return jsonResponse({ data: user });
+  };
+  const layoutElement = await ProtectedLayout({
+    children: React.createElement(NotesPage),
+  });
   assert.equal(captured.url, "http://api.internal:8080/api/v1/auth/me");
   assert.equal(
     new Headers(captured.init.headers).get("cookie"),
@@ -271,15 +295,6 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
   );
   assert.equal(captured.init.cache, "no-store");
   assert.equal(captured.init.redirect, "manual");
-
-  globalThis.__authTestRequestHeaders = {
-    cookie: "session=opaque; theme=dark",
-    "x-protected-next-path": "/notes/42?tab=all",
-  };
-  globalThis.fetch = async () => jsonResponse({ data: user });
-  const layoutElement = await ProtectedLayout({
-    children: React.createElement(NotesPage),
-  });
   const markup = renderToStaticMarkup(layoutElement);
   assert.match(markup, /guard@example\.com/);
   assert.match(markup, /Catatan Saya/);
@@ -325,25 +340,22 @@ test("AC-12 integrasi guard /notes: middleware dan protected layout untuk sesi v
   ];
 
   for (const scenario of scenarios) {
-    globalThis.fetch = scenario.fetchImpl;
+    let scenarioFetches = 0;
+    globalThis.fetch = async (url, init) => {
+      scenarioFetches += 1;
+      return scenario.fetchImpl(url, init);
+    };
     const response = await middleware(
       new Request("https://app.example/notes/42?tab=all", {
         headers: { cookie: scenario.cookie },
       }),
     );
-    assert.equal(response.status, 307, scenario.name);
-    const location = loginLocation(response);
-    assert.equal(location.origin, "https://app.example", scenario.name);
-    assert.equal(location.pathname, "/login", scenario.name);
+    assert.equal(response.status, 200, scenario.name);
+    assert.equal(response.headers.get("location"), null, scenario.name);
     assert.equal(
-      location.searchParams.get("next"),
-      "/notes/42?tab=all",
-      scenario.name,
-    );
-    assert.equal(
-      location.searchParams.get("reason"),
-      scenario.expectedReason,
-      scenario.name,
+      scenarioFetches,
+      0,
+      `${scenario.name}: middleware tidak memvalidasi sesi ke backend`,
     );
     assert.equal(response.headers.get("cache-control"), "private, no-store");
 
@@ -665,10 +677,10 @@ test("AC-12 integrasi cookie forwarding browser credentials -> BFF proxy -> midd
   );
   assert.equal(guarded.status, 200);
   assert.equal(guarded.headers.get("cache-control"), "private, no-store");
-  assert.equal(captured.length, 2);
   assert.equal(
-    new Headers(captured[1].init.headers).get("cookie"),
-    browserCookie,
+    captured.length,
+    1,
+    "middleware fast-path tidak memanggil backend",
   );
 
   globalThis.__authTestRequestHeaders = { cookie: browserCookie };
@@ -678,9 +690,9 @@ test("AC-12 integrasi cookie forwarding browser credentials -> BFF proxy -> midd
   const markup = renderToStaticMarkup(layoutElement);
   assert.match(markup, /cookie@example\.com/);
   assert.match(markup, /Catatan Saya/);
-  assert.equal(captured.length, 3);
+  assert.equal(captured.length, 2);
   assert.equal(
-    new Headers(captured[2].init.headers).get("cookie"),
+    new Headers(captured[1].init.headers).get("cookie"),
     browserCookie,
   );
 });

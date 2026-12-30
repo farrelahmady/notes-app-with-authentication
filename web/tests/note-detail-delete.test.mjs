@@ -265,7 +265,7 @@ test("controller 404 generik: data dan error dibersihkan, markup identik tanpa a
     listHref: "/notes?q=cari",
   });
   assert.equal(markupA, markupB);
-  assert.match(markupA, /Data tidak ditemukan/);
+  assert.match(markupA, /Catatan tidak ditemukan/);
   assert.match(markupA, /href="\/notes\?q=cari"[^>]*>Kembali ke daftar catatan<\/a>/);
   assert.doesNotMatch(markupA, /Ubah|Hapus|<button|<form/);
   assert.doesNotMatch(markupA, /<time\b|Dibuat|Diperbarui|user_id|pemilik/i);
@@ -576,7 +576,7 @@ test("delete 404 menjadi state tidak ditemukan generik setelah dialog ditutup; d
     listHref: "/notes?q=halo",
     deleteDialogOpen: false,
   });
-  assert.match(viewAfterNotFound, /Data tidak ditemukan/);
+  assert.match(viewAfterNotFound, /Catatan tidak ditemukan/);
   assert.doesNotMatch(viewAfterNotFound, /Rencana minggu ini|Ubah|Hapus/);
 
   let expired = 0;

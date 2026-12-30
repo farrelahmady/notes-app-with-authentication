@@ -495,7 +495,7 @@ test("edit memuat data server ke form, 404 menjadi state generik, dan 5xx/jaring
       state: notFoundState,
       listHref: "/notes?q=halo",
     });
-    assert.match(notFoundMarkup, /Data tidak ditemukan/);
+    assert.match(notFoundMarkup, /Catatan tidak ditemukan/);
     assert.doesNotMatch(notFoundMarkup, /<form|Rencana minggu ini|Ubah catatan/);
     assert.doesNotMatch(notFoundMarkup, /secret\.internal|Judul rahasia/i);
   }
@@ -764,7 +764,7 @@ test("edit 400/5xx/jaringan mempertahankan input; 404 update generik; 401 mengar
     state: notFoundState,
     listHref: "/notes?q=halo",
   });
-  assert.match(notFoundMarkup, /Data tidak ditemukan/);
+  assert.match(notFoundMarkup, /Catatan tidak ditemukan/);
   assert.doesNotMatch(notFoundMarkup, /<form|Judul rahasia|user-2/i);
 
   // 401 saat update membersihkan data dan memicu redirect login terpusat.

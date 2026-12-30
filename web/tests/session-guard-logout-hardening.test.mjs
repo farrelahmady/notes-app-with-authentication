@@ -30,6 +30,7 @@ const {
   buildSessionExpiredUrl,
 } = await import("../lib/auth/session-expiry.ts");
 const { decideProtectedAccess } = await import("../lib/auth/server.ts");
+const { subscribeSessionExpired } = await import("../lib/auth/session-events.ts");
 
 const originalFetch = globalThis.fetch;
 const originalApiInternalUrl = process.env.API_INTERNAL_URL;
@@ -120,8 +121,8 @@ test("guard placeholder dan transisi sesi berakhir non-data serta aksesibel", as
 
 test("state 404 generik memakai heading, deskripsi, dan CTA persis tanpa data catatan", () => {
   const markup = render(NoteNotFoundState, { backHref: "/notes?q=cari" });
-  assert.match(markup, />Data tidak ditemukan<\/h2>/);
-  assert.match(markup, /Data yang Anda cari tidak tersedia\./);
+  assert.match(markup, />Catatan tidak ditemukan<\/h2>/);
+  assert.match(markup, /Catatan yang Anda cari tidak tersedia\./);
   assert.match(
     markup,
     /href="\/notes\?q=cari"[^>]*>Kembali ke daftar catatan<\/a>/,
@@ -190,6 +191,54 @@ test("401 API mode session tanpa listener tetap memicu full navigation ke /login
   assert.equal(destination.searchParams.get("reason"), "session");
   assert.equal(destination.searchParams.get("next"), "/notes/42?q=halo");
   assert.ok(!navigations[0].includes("session="));
+});
+
+test("401 non-envelope maupun kode asing dari API session tetap dianggap sesi berakhir", async () => {
+  let expiredEvents = 0;
+  const unsubscribe = subscribeSessionExpired(() => {
+    expiredEvents += 1;
+  });
+  const navigations = [];
+  globalThis.window = {
+    location: {
+      pathname: "/notes/42",
+      search: "?q=halo",
+      replace: (destination) => navigations.push(destination),
+    },
+  };
+
+  try {
+    for (const response of [
+      new Response("<html>gateway unauthorized</html>", {
+        status: 401,
+        headers: { "content-type": "text/html" },
+      }),
+      jsonResponse(
+        {
+          error: {
+            code: "SESSION_EXPIRED",
+            message: "Sesi berakhir",
+          },
+        },
+        { status: 401 },
+      ),
+    ]) {
+      await assert.rejects(
+        () =>
+          apiRequest("/notes/42", {
+            method: "GET",
+            authMode: "session",
+            fetchImpl: async () => response,
+          }),
+        (error) => error.status === 401,
+      );
+    }
+  } finally {
+    unsubscribe();
+  }
+
+  assert.equal(expiredEvents, 2, "semua 401 mode session memicu session-expired");
+  assert.deepEqual(navigations, [], "listener menangani transisi tanpa navigasi ganda");
 });
 
 test("logout sukses default memakai full navigation ke /login dan 401 dianggap sesi tidak valid", async () => {

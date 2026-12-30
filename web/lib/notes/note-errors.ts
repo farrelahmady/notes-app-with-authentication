@@ -130,6 +130,22 @@ export function mapNoteError(
     };
   }
 
+  // Semua 401 pada operasi catatan diperlakukan sebagai sesi berakhir agar
+  // state catatan dibersihkan dan pengguna diarahkan ke login.
+  if (error.status === 401) {
+    return {
+      kind: "unauthorized",
+      status: 401,
+      code: error.code || "UNAUTHENTICATED",
+      message: ERROR_MESSAGES.sessionExpired,
+      loginUrl: buildLoginUrl({
+        reason: "session",
+        next: options.next,
+      }),
+      retryable: false,
+    };
+  }
+
   const mapped = mapError(
     error.status,
     error.code,

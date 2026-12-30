@@ -22,8 +22,8 @@ function render(Component, props) {
 
 test("NoteNotFoundState generik untuk semua 404 tanpa data catatan atau aksi mutasi", () => {
   const markup = render(NoteNotFoundState, {});
-  assert.match(markup, /Data tidak ditemukan/);
-  assert.match(markup, /Data yang Anda cari tidak tersedia\./);
+  assert.match(markup, /Catatan tidak ditemukan/);
+  assert.match(markup, /Catatan yang Anda cari tidak tersedia\./);
   assert.match(
     markup,
     /<a[^>]*href="\/notes"[^>]*>Kembali ke daftar catatan<\/a>/,

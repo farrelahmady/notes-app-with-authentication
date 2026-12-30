@@ -542,8 +542,8 @@ test("E2E error UI: detail/edit 404 identik untuk catatan tidak ada dan milik pe
       state: detailState,
       listHref: "/notes",
     });
-    assert.match(detailMarkup, /Data tidak ditemukan/);
-    assert.match(detailMarkup, /Data yang Anda cari tidak tersedia\./);
+    assert.match(detailMarkup, /Catatan tidak ditemukan/);
+    assert.match(detailMarkup, /Catatan yang Anda cari tidak tersedia\./);
     assert.match(
       detailMarkup,
       /href="\/notes"[^>]*>Kembali ke daftar catatan<\/a>/,
@@ -574,7 +574,7 @@ test("E2E error UI: detail/edit 404 identik untuk catatan tidak ada dan milik pe
       state: editState,
       listHref: "/notes",
     });
-    assert.match(editMarkup, /Data tidak ditemukan/);
+    assert.match(editMarkup, /Catatan tidak ditemukan/);
     assert.doesNotMatch(editMarkup, /<form|<button|<input|<textarea/);
     assertNoInternalDom(editMarkup, [
       noteB.title,

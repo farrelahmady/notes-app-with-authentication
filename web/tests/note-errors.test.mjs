@@ -150,7 +150,7 @@ test("mapNoteError 401, 404, 5xx, dan jaringan memakai pesan generik yang aman",
   assert.equal(notFound.kind, "not-found");
   assert.equal(notFound.status, 404);
   assert.equal(notFound.retryable, false);
-  assert.equal(notFound.message, "Data tidak ditemukan.");
+  assert.equal(notFound.message, "Catatan tidak ditemukan.");
   assert.deepEqual(Object.keys(notFound).sort(), [
     "code",
     "kind",
