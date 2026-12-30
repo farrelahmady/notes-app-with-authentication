@@ -244,9 +244,11 @@ test("E2E error UI: login 400/401 dan registrasi 400/409 memakai respons API nya
   };
 
   let navigated = null;
+  const validPassword = harness.userA.password;
+  const wrongPassword = `${harness.userA.password}-salah`;
   const login400 = await withGlobalFetch(recordingFetch, () =>
     submitLogin({
-      values: { email: "invalid@example.c", password: "E2ePassValid-123" },
+      values: { email: "invalid@example.c", password: validPassword },
       next: "/notes",
       navigate: (destination) => {
         navigated = destination;
@@ -270,7 +272,7 @@ test("E2E error UI: login 400/401 dan registrasi 400/409 memakai respons API nya
     submitLogin({
       values: {
         email: harness.userA.email,
-        password: "WrongPassword-123",
+        password: wrongPassword,
       },
       next: "/notes",
       navigate: (destination) => {
@@ -292,7 +294,7 @@ test("E2E error UI: login 400/401 dan registrasi 400/409 memakai respons API nya
 
   const register400 = await withGlobalFetch(recordingFetch, () =>
     submitRegistration({
-      values: { email: "invalid@example.c", password: "E2ePassValid-123" },
+      values: { email: "invalid@example.c", password: validPassword },
       next: "/notes",
       navigate: (destination) => {
         navigated = destination;
@@ -315,7 +317,7 @@ test("E2E error UI: login 400/401 dan registrasi 400/409 memakai respons API nya
     submitRegistration({
       values: {
         email: harness.userA.email.toUpperCase(),
-        password: "E2ePassValid-123",
+        password: validPassword,
       },
       next: "/notes",
       navigate: (destination) => {
