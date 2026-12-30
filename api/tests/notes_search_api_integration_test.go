@@ -1,8 +1,10 @@
 package tests
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -13,6 +15,46 @@ import (
 	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/notes"
 )
+
+// notesSearchAssertSuccessList verifies the Core Standard success envelope
+// (data + meta.requestId), response headers, and a non-null note array for a
+// GET /api/v1/notes request. Optional forbidden strings are checked against
+// the raw body so leaked foreign notes or internal details fail the test.
+func notesSearchAssertSuccessList(
+	t *testing.T,
+	rec *httptest.ResponseRecorder,
+	forbidden ...string,
+) (notesReadEnvelope, []notesReadNoteJSON) {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	headerID := assertNotesReadSuccessHeaders(t, rec)
+	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+		t.Fatalf("Set-Cookie = %v, want none", got)
+	}
+	raw := decodeRegisterJSON(t, rec.Body.Bytes())
+	if len(raw) != 2 {
+		t.Fatalf("success envelope keys = %v, want only data and meta", raw)
+	}
+	if _, hasData := raw["data"]; !hasData {
+		t.Fatalf("success envelope missing data: %s", rec.Body.String())
+	}
+	if _, hasError := raw["error"]; hasError {
+		t.Fatalf("success envelope unexpectedly contains error: %s", rec.Body.String())
+	}
+	meta, ok := raw["meta"].(map[string]any)
+	if !ok || len(meta) != 1 || meta["requestId"] != headerID {
+		t.Fatalf("meta = %#v, want only requestId %q", raw["meta"], headerID)
+	}
+	envelope := decodeNotesReadEnvelope(t, rec)
+	if envelope.Meta.RequestID != headerID {
+		t.Fatalf("meta.requestId = %q, header = %q", envelope.Meta.RequestID, headerID)
+	}
+	list := notesSearchListFromResponse(t, rec.Body.Bytes())
+	assertNoInternalLeak(t, rec.Body.String(), forbidden...)
+	return envelope, list
+}
 
 func notesSearchListFromResponse(t *testing.T, body []byte) []notesReadNoteJSON {
 	t.Helper()
@@ -99,18 +141,12 @@ func TestNotesSearchAPIAcceptanceListRegressionMatchOrderAndIsolationIntegration
 
 	// Normal list without q is unchanged: same order, shape, and owner scope.
 	rec := performNotesReadRequest(router, "/api/v1/notes", ownerToken, true)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("normal list status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	headerID := assertNotesReadSuccessHeaders(t, rec)
-	normalEnvelope := decodeNotesReadEnvelope(t, rec)
-	if normalEnvelope.Meta.RequestID != headerID {
-		t.Fatalf("normal meta.requestId = %q, header = %q", normalEnvelope.Meta.RequestID, headerID)
-	}
-	var normalList []notesReadNoteJSON
-	if err := json.Unmarshal(normalEnvelope.Data, &normalList); err != nil {
-		t.Fatalf("decode normal list: %v", err)
-	}
+	normalEnvelope, normalList := notesSearchAssertSuccessList(
+		t,
+		rec,
+		otherNote.Title,
+		otherNote.Content,
+	)
 	if got := notesSearchIDs(normalList); strings.Join(got, ",") != strings.Join(notesSearchIDsFromIDs(wantNormal), ",") {
 		t.Fatalf("normal list order = %v, want %v", got, wantNormal)
 	}
@@ -118,17 +154,28 @@ func TestNotesSearchAPIAcceptanceListRegressionMatchOrderAndIsolationIntegration
 		if item.UserID != ownerID {
 			t.Fatalf("normal list item user_id = %q, want %q", item.UserID, ownerID)
 		}
+		if _, err := time.Parse(time.RFC3339Nano, item.CreatedAt); err != nil {
+			t.Fatalf("normal list created_at %q is not RFC3339: %v", item.CreatedAt, err)
+		}
+		if _, err := time.Parse(time.RFC3339Nano, item.UpdatedAt); err != nil {
+			t.Fatalf("normal list updated_at %q is not RFC3339: %v", item.UpdatedAt, err)
+		}
 	}
 
-	// Empty and whitespace-only q behave exactly like the normal list.
+	// Empty and whitespace-only q behave exactly like the normal list: same
+	// status, success envelope, item shape, order, and data payload.
 	for _, rawQ := range []string{"", "   ", "\u00a0\u2003"} {
 		target := "/api/v1/notes?q=" + url.QueryEscape(rawQ)
 		rec := performNotesReadRequest(router, target, ownerToken, true)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("q=%q status = %d, want 200; body=%s", rawQ, rec.Code, rec.Body.String())
+		envelope, list := notesSearchAssertSuccessList(
+			t,
+			rec,
+			otherNote.Title,
+			otherNote.Content,
+		)
+		if !bytes.Equal(envelope.Data, normalEnvelope.Data) {
+			t.Fatalf("q=%q data = %s, want identical to normal list %s", rawQ, string(envelope.Data), string(normalEnvelope.Data))
 		}
-		assertNotesReadSuccessHeaders(t, rec)
-		list := notesSearchListFromResponse(t, rec.Body.Bytes())
 		if len(list) != len(wantNormal) {
 			t.Fatalf("q=%q list len = %d, want %d", rawQ, len(list), len(wantNormal))
 		}
@@ -139,19 +186,31 @@ func TestNotesSearchAPIAcceptanceListRegressionMatchOrderAndIsolationIntegration
 		}
 	}
 
+	// q matching only the title and only the content each returns just that note.
+	for _, tc := range []struct {
+		name  string
+		query string
+		want  []int64
+	}{
+		{name: "title-only match", query: "title only", want: []int64{n1.ID}},
+		{name: "content-only match", query: "inside", want: []int64{n2.ID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := "/api/v1/notes?" + url.Values{"q": {tc.query}}.Encode()
+			rec := performNotesReadRequest(router, target, ownerToken, true)
+			_, list := notesSearchAssertSuccessList(t, rec, otherNote.Title, otherNote.Content)
+			notesSearchAssertIDs(t, list, tc.want...)
+			if list[0].UserID != ownerID {
+				t.Fatalf("search user_id = %q, want %q", list[0].UserID, ownerID)
+			}
+		})
+	}
+
 	// Trimmed case-insensitive search matches title or content, keeps order,
 	// and returns a note matching both fields exactly once.
 	target := "/api/v1/notes?" + url.Values{"q": {"  AlPhA  "}}.Encode()
 	rec = performNotesReadRequest(router, target, ownerToken, true)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("search status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	headerID = assertNotesReadSuccessHeaders(t, rec)
-	searchEnvelope := decodeNotesReadEnvelope(t, rec)
-	if searchEnvelope.Meta.RequestID != headerID {
-		t.Fatalf("search meta.requestId = %q, header = %q", searchEnvelope.Meta.RequestID, headerID)
-	}
-	searchList := notesSearchListFromResponse(t, rec.Body.Bytes())
+	_, searchList := notesSearchAssertSuccessList(t, rec, otherNote.Title, otherNote.Content)
 	wantSearch := []int64{n2.ID, n3.ID, n1.ID}
 	if len(searchList) != len(wantSearch) {
 		t.Fatalf("search len = %d, want %d: %+v", len(searchList), len(wantSearch), searchList)
@@ -165,22 +224,16 @@ func TestNotesSearchAPIAcceptanceListRegressionMatchOrderAndIsolationIntegration
 		}
 	}
 
-	// No match returns 200 with [] (not 404 or null).
+	// No match returns 200 with [] (not 404 or null) and a valid success envelope.
 	rec = performNotesReadRequest(router, "/api/v1/notes?"+url.Values{"q": {"zzz-no-match"}}.Encode(), ownerToken, true)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("no-match status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	noMatchList := notesSearchListFromResponse(t, rec.Body.Bytes())
+	_, noMatchList := notesSearchAssertSuccessList(t, rec, otherNote.Title, otherNote.Content)
 	if len(noMatchList) != 0 {
 		t.Fatalf("no-match list = %+v, want empty", noMatchList)
 	}
 
 	// Owner cannot see or probe the other user's matching note.
 	rec = performNotesReadRequest(router, "/api/v1/notes?"+url.Values{"q": {"rahasia"}}.Encode(), ownerToken, true)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("foreign-only match status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	foreignOnly := notesSearchListFromResponse(t, rec.Body.Bytes())
+	_, foreignOnly := notesSearchAssertSuccessList(t, rec, otherNote.Title, otherNote.Content)
 	if len(foreignOnly) != 0 {
 		t.Fatalf("owner search leaked other user's note: %+v", foreignOnly)
 	}
@@ -188,20 +241,40 @@ func TestNotesSearchAPIAcceptanceListRegressionMatchOrderAndIsolationIntegration
 	// The other user sees only their own single matching note even though it
 	// matches in both title and content.
 	rec = performNotesReadRequest(router, "/api/v1/notes?"+url.Values{"q": {"alpha"}}.Encode(), otherToken, true)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("other search status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	otherList := notesSearchListFromResponse(t, rec.Body.Bytes())
+	_, otherList := notesSearchAssertSuccessList(t, rec, n1.Title, n2.Title, n3.Title)
 	notesSearchAssertIDs(t, otherList, otherNote.ID)
 	if otherList[0].UserID != strconv.FormatInt(other.ID, 10) {
 		t.Fatalf("other search user_id = %q, want %d", otherList[0].UserID, other.ID)
 	}
 	rec = performNotesReadRequest(router, "/api/v1/notes?"+url.Values{"q": {"title only"}}.Encode(), otherToken, true)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("other no-match status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	if leaked := notesSearchListFromResponse(t, rec.Body.Bytes()); len(leaked) != 0 {
+	_, leaked := notesSearchAssertSuccessList(t, rec, otherNote.Title, otherNote.Content)
+	if len(leaked) != 0 {
 		t.Fatalf("other search leaked owner note: %+v", leaked)
+	}
+
+	// The exact same q string returns only the session user's notes for both
+	// users, proving isolation does not depend on distinct query values.
+	for _, tc := range []struct {
+		name   string
+		token  string
+		userID int64
+		want   []int64
+	}{
+		{name: "owner same q", token: ownerToken, userID: owner.ID, want: wantSearch},
+		{name: "other same q", token: otherToken, userID: other.ID, want: []int64{otherNote.ID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := "/api/v1/notes?" + url.Values{"q": {"alpha"}}.Encode()
+			rec := performNotesReadRequest(router, target, tc.token, true)
+			_, list := notesSearchAssertSuccessList(t, rec)
+			notesSearchAssertIDs(t, list, tc.want...)
+			wantUserID := strconv.FormatInt(tc.userID, 10)
+			for _, item := range list {
+				if item.UserID != wantUserID {
+					t.Fatalf("same-q search item = %+v, want user_id %q", item, wantUserID)
+				}
+			}
+		})
 	}
 
 	// Client-supplied user_id cannot alter ownership; search still uses the
@@ -212,10 +285,7 @@ func TestNotesSearchAPIAcceptanceListRegressionMatchOrderAndIsolationIntegration
 		ownerToken,
 		true,
 	)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("user_id injection status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	injected := notesSearchListFromResponse(t, rec.Body.Bytes())
+	_, injected := notesSearchAssertSuccessList(t, rec, otherNote.Title, otherNote.Content)
 	if len(injected) != len(wantSearch) {
 		t.Fatalf("user_id injection len = %d, want %d: %+v", len(injected), len(wantSearch), injected)
 	}
@@ -243,6 +313,7 @@ func TestNotesSearchAPIAcceptanceLiteralWildcardsAndSQLMetacharactersIntegration
 		return note
 	}
 
+	ownerID := strconv.FormatInt(owner.ID, 10)
 	nPercent := mustCreate("Diskon 50% saja", "promo")
 	_ = mustCreate("Diskon 500 saja", "promo")
 	nUnderscore := mustCreate("nama_file.txt", "isi")
@@ -269,11 +340,13 @@ func TestNotesSearchAPIAcceptanceLiteralWildcardsAndSQLMetacharactersIntegration
 		t.Run(tc.name, func(t *testing.T) {
 			target := "/api/v1/notes?" + url.Values{"q": {tc.query}}.Encode()
 			rec := performNotesReadRequest(router, target, token, true)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-			}
-			list := notesSearchListFromResponse(t, rec.Body.Bytes())
+			_, list := notesSearchAssertSuccessList(t, rec)
 			notesSearchAssertIDs(t, list, tc.want...)
+			for _, item := range list {
+				if item.UserID != ownerID {
+					t.Fatalf("literal search item = %+v, want user_id %q", item, ownerID)
+				}
+			}
 		})
 	}
 
@@ -283,6 +356,14 @@ func TestNotesSearchAPIAcceptanceLiteralWildcardsAndSQLMetacharactersIntegration
 	}
 	if remaining != 7 {
 		t.Fatalf("remaining notes = %d, want 7; SQL metacharacters must not alter data", remaining)
+	}
+	// The quote/metacharacter note still exists with its original content.
+	var storedTitle, storedContent string
+	if err := db.QueryRowContext(ctx, `SELECT title, content FROM notes WHERE id = $1 AND user_id = $2`, nQuote.ID, owner.ID).Scan(&storedTitle, &storedContent); err != nil {
+		t.Fatalf("load SQL metacharacter note: %v", err)
+	}
+	if storedTitle != nQuote.Title || storedContent != nQuote.Content {
+		t.Fatalf("SQL metacharacter note mutated: got (%q, %q), want (%q, %q)", storedTitle, storedContent, nQuote.Title, nQuote.Content)
 	}
 }
 
@@ -302,23 +383,30 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 	if err != nil {
 		t.Fatalf("create ascii note: %v", err)
 	}
+	nEmoji, err := repo.Create(ctx, owner.ID, strings.Repeat("😀", 100), "emoji title")
+	if err != nil {
+		t.Fatalf("create emoji note: %v", err)
+	}
+	ownerID := strconv.FormatInt(owner.ID, 10)
+	forbiddenNotes := []string{nRunes.Title, nASCII.Title, nEmoji.Title}
 
 	// Exactly 100 code points after trimming is accepted; multibyte input is
-	// counted by code point rather than byte length.
+	// counted by code point rather than byte length (é is 2 bytes, 😀 is 4).
 	for _, tc := range []struct {
 		query string
 		want  []int64
 	}{
 		{query: strings.Repeat("é", 100), want: []int64{nRunes.ID}},
 		{query: "  " + strings.Repeat("a", 100) + "  ", want: []int64{nASCII.ID}},
+		{query: strings.Repeat("😀", 100), want: []int64{nEmoji.ID}},
 	} {
 		target := "/api/v1/notes?" + url.Values{"q": {tc.query}}.Encode()
 		rec := performNotesReadRequest(router, target, token, true)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("100 code point q status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-		}
-		list := notesSearchListFromResponse(t, rec.Body.Bytes())
+		_, list := notesSearchAssertSuccessList(t, rec)
 		notesSearchAssertIDs(t, list, tc.want...)
+		if list[0].UserID != ownerID {
+			t.Fatalf("100 code point search user_id = %q, want %q", list[0].UserID, ownerID)
+		}
 	}
 
 	assertSearch400 := func(t *testing.T, target, wantCode string) {
@@ -332,6 +420,9 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 		}
 		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 			t.Fatalf("Cache-Control = %q, want no-store", got)
+		}
+		if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+			t.Fatalf("Set-Cookie = %v, want none on 400", got)
 		}
 		headerID := rec.Header().Get(httpapi.RequestIDHeader)
 		if len(headerID) != 32 {
@@ -374,6 +465,7 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 		if !found {
 			t.Fatalf("details = %#v, want field=%q code=%q", details, notes.FieldQuery, wantCode)
 		}
+		assertNoInternalLeak(t, rec.Body.String(), forbiddenNotes...)
 	}
 
 	for _, tc := range []struct {
@@ -389,6 +481,11 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 		{
 			name:     "101 multibyte",
 			target:   "/api/v1/notes?" + url.Values{"q": {strings.Repeat("é", 101)}}.Encode(),
+			wantCode: httpapi.DetailCodeMaxLength,
+		},
+		{
+			name:     "101 emoji multibyte",
+			target:   "/api/v1/notes?" + url.Values{"q": {strings.Repeat("😀", 101)}}.Encode(),
 			wantCode: httpapi.DetailCodeMaxLength,
 		},
 		{
@@ -420,6 +517,10 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 	// Invalid sessions always get 401 before q validation, even with invalid q.
 	now := time.Now().UTC()
 	expiredToken, _ := createNotesReadTestSession(t, ctx, db, owner.ID, now.Add(-time.Minute))
+	revokedToken, revokedSession := createNotesReadTestSession(t, ctx, db, owner.ID, now.Add(time.Hour))
+	if _, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, revokedSession.ID); err != nil {
+		t.Fatalf("revoke session: %v", err)
+	}
 	unknownToken, err := session.GenerateToken()
 	if err != nil {
 		t.Fatalf("generate unknown token: %v", err)
@@ -434,9 +535,13 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 		includeCookie bool
 	}{
 		{name: "missing cookie", includeCookie: false},
+		{name: "empty cookie", token: "", includeCookie: true},
 		{name: "unknown token", token: unknownToken, includeCookie: true},
 		{name: "expired session", token: expiredToken, includeCookie: true},
+		{name: "revoked session", token: revokedToken, includeCookie: true},
+		{name: "tampered active token", token: token + "tampered", includeCookie: true},
 	}
+	var normalized401 string
 	for _, authCase := range authCases {
 		for _, target := range invalidQTargets {
 			t.Run(authCase.name+" "+target, func(t *testing.T) {
@@ -444,10 +549,16 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 				if rec.Code != http.StatusUnauthorized {
 					t.Fatalf("status = %d, want 401; body=%s", rec.Code, rec.Body.String())
 				}
+				if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+					t.Fatalf("Set-Cookie = %v, want none on 401", got)
+				}
 				headerID := assertNotesReadSuccessHeaders(t, rec)
 				envelope := decodeRegisterJSON(t, rec.Body.Bytes())
 				if len(envelope) != 1 {
 					t.Fatalf("401 envelope keys = %v, want only error", envelope)
+				}
+				if _, hasData := envelope["data"]; hasData {
+					t.Fatalf("401 envelope must not contain data: %s", rec.Body.String())
 				}
 				errorObject, ok := envelope["error"].(map[string]any)
 				if !ok || len(errorObject) != 3 {
@@ -462,7 +573,32 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 				if _, hasDetails := errorObject["details"]; hasDetails {
 					t.Fatalf("401 must not include details: %s", rec.Body.String())
 				}
+				assertNoInternalLeak(t, rec.Body.String(), append(forbiddenNotes, token, revokedToken, expiredToken, unknownToken)...)
+
+				normalized := make(map[string]any, len(errorObject))
+				for key, value := range errorObject {
+					if key != "requestId" {
+						normalized[key] = value
+					}
+				}
+				encoded, err := json.Marshal(normalized)
+				if err != nil {
+					t.Fatalf("marshal normalized 401: %v", err)
+				}
+				if normalized401 == "" {
+					normalized401 = string(encoded)
+				} else if string(encoded) != normalized401 {
+					t.Fatalf("401 error differs: got %s, want %s", string(encoded), normalized401)
+				}
 			})
 		}
+	}
+
+	var ownerNoteCount int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM notes WHERE user_id = $1`, owner.ID).Scan(&ownerNoteCount); err != nil {
+		t.Fatalf("count owner notes: %v", err)
+	}
+	if ownerNoteCount != 3 {
+		t.Fatalf("owner notes after invalid requests = %d, want 3", ownerNoteCount)
 	}
 }
