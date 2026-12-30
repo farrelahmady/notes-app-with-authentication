@@ -11,7 +11,9 @@ info:
     VALIDATION_ERROR and is a map of field names to safe messages; it never
     echoes raw input values or internal details. requestId matches the
     X-Request-ID response header. Unknown /api/v1 routes also return the
-    standard JSON 404 NOT_FOUND envelope.
+    standard JSON 404 NOT_FOUND envelope, and unsupported HTTP methods on a
+    known route return the standard JSON 405 method_not_allowed envelope. All
+    error responses carry Cache-Control: no-store.
 servers:
   - url: /api/v1
 paths:
@@ -26,18 +28,22 @@ paths:
               schema:
                 type: object
                 required: [data, meta]
+                additionalProperties: false
                 properties:
                   data:
                     type: object
+                    required: [status]
+                    additionalProperties: false
                     properties:
                       status:
                         type: string
+                        enum: [ok]
                   meta:
-                    type: object
-                    properties:
-                      requestId:
-                        type: string
-                        minLength: 1
+                    $ref: '#/components/schemas/ResponseMeta'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
   /auth/register:
     post:
       operationId: registerUser
@@ -48,11 +54,12 @@ paths:
         public user data. Registration never creates a session, never sets a
         cookie, and never returns a token. The request must have Content-Type
         application/json (charset parameter allowed) and a body limited to 16
-        KiB containing a single JSON object with no unknown fields. Wrong or
-        missing Content-Type, empty or malformed bodies, invalid JSON types,
-        invalid email/password values, and unknown fields return 400
-        VALIDATION_ERROR with safe details keyed by field name (email,
-        password, body, or contentType). Duplicate emails are detected
+        KiB containing a single JSON object; unknown, duplicate, and
+        case-mismatched top-level keys are rejected. Wrong or missing
+        Content-Type, empty or malformed bodies, invalid JSON types, invalid
+        email/password values, and unknown, duplicate, or case-mismatched keys
+        return 400 VALIDATION_ERROR with safe details keyed by field name
+        (email, password, body, or contentType). Duplicate emails are detected
         case-insensitively and return 409 EMAIL_ALREADY_EXISTS without leaking
         raw database errors.
       security: []
@@ -77,6 +84,8 @@ paths:
                 $ref: '#/components/schemas/RegisterResponse'
         "400":
           $ref: '#/components/responses/BadRequest'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "409":
           $ref: '#/components/responses/EmailConflict'
         "500":
@@ -88,17 +97,18 @@ paths:
       description: >-
         Public login endpoint. Normalizes the email (trim and lowercase),
         validates the request strictly with Content-Type application/json
-        (charset allowed) and a single JSON object body limited to 16 KiB
-        with no unknown fields, verifies the Argon2id password hash, and creates
-        a new opaque server-side session. A successful login returns only id and
+        (charset allowed) and a single JSON object body limited to 16 KiB;
+        unknown, duplicate, and case-mismatched top-level keys are rejected.
+        It verifies the Argon2id password hash and creates a new opaque
+        server-side session. A successful login returns only id and
         email in the body and sets the session cookie after the session row is
         persisted. Unknown emails and wrong passwords return the identical
         generic 401 INVALID_CREDENTIALS response with message "Email atau
         password salah." without setting a cookie or creating a session.
         Wrong or missing Content-Type, empty or malformed bodies, invalid JSON
-        types, unknown fields, and invalid field values return 400
-        VALIDATION_ERROR with safe details keyed by field name (email, password,
-        body, or contentType).
+        types, unknown, duplicate or case-mismatched keys, and invalid field
+        values return 400 VALIDATION_ERROR with safe details keyed by field
+        name (email, password, body, or contentType).
       security: []
       requestBody:
         required: true
@@ -126,6 +136,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/InvalidCredentials'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /auth/me:
@@ -161,6 +173,8 @@ paths:
                 $ref: '#/components/schemas/SessionResponse'
         "401":
           $ref: '#/components/responses/Unauthenticated'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /auth/session:
@@ -191,6 +205,8 @@ paths:
                 $ref: '#/components/schemas/SessionResponse'
         "401":
           $ref: '#/components/responses/Unauthenticated'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /auth/logout:
@@ -226,6 +242,8 @@ paths:
               $ref: '#/components/headers/ClearSessionCookie'
         "401":
           $ref: '#/components/responses/Unauthenticated'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /notes:
@@ -283,6 +301,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthenticated'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -325,6 +345,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthenticated'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /notes/{id}:
@@ -347,7 +369,11 @@ paths:
         - name: id
           in: path
           required: true
-          description: Positive note identifier encoded as a decimal string.
+          description: >-
+            Positive note identifier encoded as a decimal string. Must contain
+            only digits and parse as a positive signed 64-bit integer; zero,
+            negative, non-digit, and overflow values return 400
+            VALIDATION_ERROR details.id.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -367,6 +393,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         "404":
           $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
     put:
@@ -389,7 +417,11 @@ paths:
         - name: id
           in: path
           required: true
-          description: Positive note identifier encoded as a decimal string.
+          description: >-
+            Positive note identifier encoded as a decimal string. Must contain
+            only digits and parse as a positive signed 64-bit integer; zero,
+            negative, non-digit, and overflow values return 400
+            VALIDATION_ERROR details.id.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -417,6 +449,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         "404":
           $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -440,7 +474,11 @@ paths:
         - name: id
           in: path
           required: true
-          description: Positive note identifier encoded as a decimal string.
+          description: >-
+            Positive note identifier encoded as a decimal string. Must contain
+            only digits and parse as a positive signed 64-bit integer; zero,
+            negative, non-digit, and overflow values return 400
+            VALIDATION_ERROR details.id.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -468,6 +506,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         "404":
           $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -487,7 +527,11 @@ paths:
         - name: id
           in: path
           required: true
-          description: Positive note identifier encoded as a decimal string.
+          description: >-
+            Positive note identifier encoded as a decimal string. Must contain
+            only digits and parse as a positive signed 64-bit integer; zero,
+            negative, non-digit, and overflow values return 400
+            VALIDATION_ERROR details.id.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -509,6 +553,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         "404":
           $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
         "500":
           $ref: '#/components/responses/InternalServerError'
 components:
@@ -518,8 +564,10 @@ components:
       in: cookie
       name: session
       description: >-
-        Opaque server-side session token carried in the HttpOnly session
-        cookie. PostgreSQL stores only the SHA-256 digest of the token.
+        Opaque server-side session token carried in the session cookie, which
+        is always HttpOnly and SameSite=Lax with Path=/ and no Domain
+        attribute. Secure is set only when COOKIE_SECURE=true on login.
+        PostgreSQL stores only the SHA-256 digest of the token.
   headers:
     CacheControlNoStore:
       description: Authentication and note responses must not be cached.
@@ -621,12 +669,15 @@ components:
       properties:
         id:
           type: string
-          description: User identifier encoded as a decimal string.
+          pattern: '^[0-9]+$'
+          description: Positive user identifier encoded as a decimal string.
         email:
           type: string
           format: email
           maxLength: 254
-          description: Normalized email address (trimmed and lowercased).
+          description: >-
+            Normalized email address (trimmed and lowercased), at most 254
+            bytes.
     RegisterRequest:
       type: object
       required: [email, password]
@@ -638,7 +689,9 @@ components:
           maxLength: 254
           description: >-
             Email address. Surrounding whitespace is trimmed and the address is
-            lowercased before validation and storage.
+            lowercased before validation and storage. After normalization it
+            must be a syntactically valid ASCII email address of at most 254
+            bytes.
         password:
           type: string
           minLength: 8
@@ -667,7 +720,9 @@ components:
           maxLength: 254
           description: >-
             Email address. Surrounding whitespace is trimmed and the address is
-            lowercased before validation and lookup.
+            lowercased before validation and lookup. After normalization it
+            must be a syntactically valid ASCII email address of at most 254
+            bytes.
         password:
           type: string
           minLength: 8
@@ -701,15 +756,18 @@ components:
       properties:
         id:
           type: string
-          description: Note identifier encoded as a decimal string.
+          pattern: '^[0-9]+$'
+          description: Positive note identifier encoded as a decimal string.
         user_id:
           type: string
+          pattern: '^[0-9]+$'
           description: >-
             Owner user identifier encoded as a decimal string. Always the
             session owner and read-only; never accepted from request input.
         title:
           type: string
-          description: Note title.
+          minLength: 1
+          description: Non-empty trimmed note title.
         content:
           type: string
           description: Note content; may be an empty string.
@@ -735,14 +793,16 @@ components:
       properties:
         title:
           type: string
+          minLength: 1
           description: >-
-            Required title. Surrounding whitespace is trimmed before storage
-            and the trimmed title must be non-empty.
+            Required title. Surrounding Unicode whitespace is trimmed before
+            storage and the trimmed title must be non-empty; NUL (U+0000) is
+            rejected.
         content:
           type: string
           description: >-
             Required content. May be an empty string and is stored verbatim
-            without trimming.
+            without trimming; NUL (U+0000) is rejected.
     NoteResponse:
       type: object
       required: [data, meta]
@@ -759,6 +819,7 @@ components:
       properties:
         id:
           type: string
+          pattern: '^[0-9]+$'
           description: Identifier of the deleted note encoded as a decimal string.
     NoteDeleteResponse:
       type: object
@@ -789,12 +850,13 @@ components:
       description: >-
         Validation failed (400 VALIDATION_ERROR). Used for wrong or missing
         Content-Type, empty or malformed JSON, non-object or trailing JSON,
-        wrong field types, unknown fields (auth), missing or invalid fields,
-        malformed note id format, and invalid search q. details is a non-empty
-        map of field names to safe messages (email, password, title, content, q,
-        id, body, contentType) and never echoes input values or internal errors.
-        Session validation runs before validation on protected endpoints, so
-        invalid sessions always return 401 instead.
+        wrong field types, unknown, duplicate, or case-mismatched top-level
+        keys (auth), missing or invalid fields, malformed note id format, and
+        invalid search q. details is a non-empty map of field names to safe
+        messages (email, password, title, content, q, id, body, contentType)
+        and never echoes input values or internal errors. Session validation
+        runs before validation on protected endpoints, so invalid sessions
+        always return 401 instead.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -915,8 +977,10 @@ components:
                   requestId: 0123456789abcdef0123456789abcdef
     MethodNotAllowed:
       description: >-
-        Method not allowed (405 method_not_allowed) from the router fallback.
-        Uses the standard JSON error envelope with no details.
+        Method not allowed (405 method_not_allowed) from the router fallback
+        for an unsupported HTTP method on an otherwise known route, returned
+        before endpoint handlers run. Uses the standard JSON error envelope
+        with no details.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
