@@ -1,4 +1,4 @@
-.PHONY: setup dev lint test check build migrate migrate-status docker-build api-setup web-setup api-lint web-lint api-test web-test api-build web-build openapi-check
+.PHONY: setup dev lint test check build migrate migrate-status docker-build api-setup web-setup api-lint web-lint api-test web-test e2e-test api-build web-build openapi-check
 
 setup: api-setup web-setup
 api-setup:
@@ -15,11 +15,13 @@ api-lint:
 web-lint:
 	cd web && pnpm lint
 
-test: api-test web-test
+test: api-test web-test e2e-test
 api-test:
 	cd api && go test -count=1 ./...
 web-test:
 	cd web && pnpm test
+e2e-test:
+	cd web && pnpm test:e2e
 
 check: lint test openapi-check
 build: api-build web-build
