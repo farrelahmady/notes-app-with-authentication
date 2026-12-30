@@ -83,7 +83,7 @@ export function NotesResultsRegion({
           <p role="status" className="sr-only">
             Menampilkan {state.notes.length} catatan.
           </p>
-          <NotesGrid notes={state.notes} />
+          <NotesGrid notes={state.notes} query={state.activeQuery} />
         </>
       ) : null}
 

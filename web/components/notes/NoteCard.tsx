@@ -1,8 +1,10 @@
 import Link from "next/link";
 import type { Note } from "../../lib/api/types.ts";
+import { buildNoteDetailHref } from "../../lib/notes/notes-revalidation.ts";
 
 export interface NoteCardProps {
   note: Note;
+  query?: string | null;
 }
 
 const TITLE_LINK_CLASS =
@@ -36,14 +38,15 @@ function formatUpdatedAt(value: string): string | null {
  * menyertakan judul. Semua kontrol terlihat tanpa bergantung pada hover dan
  * memiliki target sentuh minimal 44px dengan focus ring keyboard.
  */
-export function NoteCard({ note }: NoteCardProps) {
+export function NoteCard({ note, query }: NoteCardProps) {
   const updatedLabel = formatUpdatedAt(note.updated_at);
   const hasContent = note.content.trim().length > 0;
+  const detailHref = buildNoteDetailHref(note.id, query);
   return (
     <li className="min-w-0">
       <article className="flex h-full min-w-0 flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="min-w-0 break-words text-lg font-semibold tracking-tight text-slate-900">
-          <Link href={`/notes/${note.id}`} className={TITLE_LINK_CLASS}>
+          <Link href={detailHref} className={TITLE_LINK_CLASS}>
             {note.title}
           </Link>
         </h2>
@@ -64,7 +67,7 @@ export function NoteCard({ note }: NoteCardProps) {
         ) : null}
         <div className="mt-auto flex w-full min-w-0">
           <Link
-            href={`/notes/${note.id}`}
+            href={detailHref}
             aria-label={`Lihat detail: ${note.title}`}
             className={DETAIL_LINK_CLASS}
           >

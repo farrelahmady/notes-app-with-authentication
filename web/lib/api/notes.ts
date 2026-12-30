@@ -1,5 +1,5 @@
 import { apiRequest } from "./client.ts";
-import { invalidResponseError } from "./errors.ts";
+import { ApiError, invalidResponseError } from "./errors.ts";
 import type { Note } from "./types.ts";
 
 /**
@@ -9,10 +9,46 @@ import type { Note } from "./types.ts";
  */
 export const NOTES_OPERATIONS = {
   listNotes: { method: "GET", path: "/notes" },
+  getNote: { method: "GET", path: "/notes/{id}" },
+  deleteNote: { method: "DELETE", path: "/notes/{id}" },
 } as const;
+
+export const NOTE_ID_PATTERN = /^[0-9]+$/;
+
+export function isValidNoteId(value: unknown): value is string {
+  return typeof value === "string" && NOTE_ID_PATTERN.test(value);
+}
+
+function notePath(
+  operation: { path: string },
+  noteId: string,
+): string {
+  if (!isValidNoteId(noteId)) {
+    // Kontrak OpenAPI mendefinisikan id selain ^[0-9]+$ sebagai 404 NOT_FOUND
+    // yang identik. Tolak sebelum transport agar path traversal/karakter
+    // kontrol tidak pernah sampai ke API.
+    throw new ApiError({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Note not found",
+      kind: "api",
+    });
+  }
+  return operation.path.replace("{id}", encodeURIComponent(noteId));
+}
 
 export interface ListNotesOptions {
   q?: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+export interface GetNoteOptions {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+export interface DeleteNoteOptions {
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }
@@ -44,6 +80,10 @@ function toNote(value: unknown): Note | null {
   };
 }
 
+export function parseNotePayload(payload: unknown): Note | null {
+  return toNote(payload);
+}
+
 export function parseNoteListPayload(payload: unknown): Note[] | null {
   if (!Array.isArray(payload)) {
     return null;
@@ -57,6 +97,17 @@ export function parseNoteListPayload(payload: unknown): Note[] | null {
     notes.push(note);
   }
   return notes;
+}
+
+export function parseNoteDeletePayload(payload: unknown): string | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return null;
+  }
+  const candidate = payload as Record<string, unknown>;
+  if (typeof candidate.id !== "string" || candidate.id.trim().length === 0) {
+    return null;
+  }
+  return candidate.id;
 }
 
 /**
@@ -80,4 +131,54 @@ export async function listNotes(options: ListNotesOptions = {}): Promise<Note[]>
     throw invalidResponseError(200);
   }
   return notes;
+}
+
+/**
+ * Mengambil satu catatan milik pengguna aktif lewat GET /notes/{id}. Respons
+ * diparse ketat sebagai Note; payload rusak menjadi error aman 502.
+ */
+export async function getNote(
+  noteId: string,
+  options: GetNoteOptions = {},
+): Promise<Note> {
+  const response = await apiRequest<unknown>(
+    notePath(NOTES_OPERATIONS.getNote, noteId),
+    {
+      method: NOTES_OPERATIONS.getNote.method,
+      authMode: "session",
+      signal: options.signal,
+      fetchImpl: options.fetchImpl,
+    },
+  );
+
+  const note = parseNotePayload(response.data);
+  if (!note) {
+    throw invalidResponseError(200);
+  }
+  return note;
+}
+
+/**
+ * Menghapus catatan milik pengguna aktif lewat DELETE /notes/{id}. Respons
+ * sukses hanya boleh berisi data.id yang sama dengan id yang diminta.
+ */
+export async function deleteNote(
+  noteId: string,
+  options: DeleteNoteOptions = {},
+): Promise<{ id: string }> {
+  const response = await apiRequest<unknown>(
+    notePath(NOTES_OPERATIONS.deleteNote, noteId),
+    {
+      method: NOTES_OPERATIONS.deleteNote.method,
+      authMode: "session",
+      signal: options.signal,
+      fetchImpl: options.fetchImpl,
+    },
+  );
+
+  const deletedId = parseNoteDeletePayload(response.data);
+  if (!deletedId || deletedId !== noteId) {
+    throw invalidResponseError(200);
+  }
+  return { id: deletedId };
 }

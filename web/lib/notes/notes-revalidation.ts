@@ -17,6 +17,38 @@ export function buildNotesListHref(query?: unknown): string {
   return `${NOTES_LIST_PATH}?${params.toString()}`;
 }
 
+const SAFE_NOTE_ID = /^[0-9]+$/;
+
+function noteRouteHref(
+  noteId: string,
+  suffix: string,
+  query?: unknown,
+): string {
+  const safeId = SAFE_NOTE_ID.test(noteId) ? noteId : encodeURIComponent(noteId);
+  const base = `${NOTES_LIST_PATH}/${safeId}${suffix}`;
+  const normalized = normalizeSearchQuery(query);
+  if (normalized.length === 0) {
+    return base;
+  }
+  const params = new URLSearchParams();
+  params.set("q", normalized);
+  return `${base}?${params.toString()}`;
+}
+
+export function buildNoteDetailHref(
+  noteId: string,
+  query?: unknown,
+): string {
+  return noteRouteHref(noteId, "", query);
+}
+
+export function buildNoteEditHref(
+  noteId: string,
+  query?: unknown,
+): string {
+  return noteRouteHref(noteId, "/edit", query);
+}
+
 /**
  * Mengambil hanya parameter q dari query string/URLSearchParams saat ini lalu
  * menyusun href daftar yang aman. Parameter lain tidak diteruskan.
@@ -93,3 +125,23 @@ export function revalidateNotesList(
 }
 
 export const revalidateNotesListAfterMutation = revalidateNotesList;
+
+export interface CompleteNoteDeleteNavigationOptions extends RevalidateNotesListOptions {
+  replace: (href: string) => void;
+}
+
+/**
+ * Menyelesaikan alur setelah delete sukses: revalidasi daftar dengan q aktif,
+ * lalu arahkan pengguna ke href daftar yang mempertahankan filter tersebut.
+ */
+export function completeNoteDeleteNavigation(
+  options: CompleteNoteDeleteNavigationOptions,
+): string {
+  const href = revalidateNotesList({
+    q: options.q,
+    refresh: options.refresh,
+    router: options.router,
+  });
+  options.replace(href);
+  return href;
+}

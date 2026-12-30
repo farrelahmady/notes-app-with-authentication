@@ -3,6 +3,7 @@ import { NoteCard } from "./NoteCard.tsx";
 
 export interface NotesGridProps {
   notes: Note[];
+  query?: string | null;
 }
 
 export const NOTES_GRID_CLASS =
@@ -13,11 +14,11 @@ export const NOTES_GRID_CLASS =
  * pada tablet (>=768px), dan tiga kolom pada desktop (>=1280px). Setiap item
  * memakai min-w-0 agar konten panjang tidak mendorong overflow horizontal.
  */
-export function NotesGrid({ notes }: NotesGridProps) {
+export function NotesGrid({ notes, query }: NotesGridProps) {
   return (
     <ul className={NOTES_GRID_CLASS}>
       {notes.map((note) => (
-        <NoteCard key={note.id} note={note} />
+        <NoteCard key={note.id} note={note} query={query} />
       ))}
     </ul>
   );

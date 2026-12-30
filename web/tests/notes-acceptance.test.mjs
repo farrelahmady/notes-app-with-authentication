@@ -859,7 +859,6 @@ test("AC-06 navigasi detail/buat: tautan nyata, label aksesibel, fokusable keybo
     "../lib/notes/notes-state.ts",
     "../lib/notes/notes-errors.ts",
     "../lib/notes/search.ts",
-    "../lib/api/notes.ts",
     "../app/(protected)/notes/page.tsx",
   ];
   for (const relative of files) {
@@ -867,6 +866,13 @@ test("AC-06 navigasi detail/buat: tautan nyata, label aksesibel, fokusable keybo
     assert.doesNotMatch(source, /\b(?:POST|PUT|PATCH|DELETE)\b/);
     assert.doesNotMatch(source, /tabIndex=\{-1\}/);
   }
+  // T2 menambahkan adapter detail/delete di lib/api/notes.ts; alur daftar pada
+  // test ini tetap diverifikasi hanya memakai GET melalui calls di atas.
+  const notesApiSource = await readFile(
+    new URL("../lib/api/notes.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(notesApiSource, /listNotes[\s\S]*method: NOTES_OPERATIONS\.listNotes\.method/);
   const searchFormSource = await readFile(
     new URL("../components/notes/NotesSearchForm.tsx", import.meta.url),
     "utf8",
