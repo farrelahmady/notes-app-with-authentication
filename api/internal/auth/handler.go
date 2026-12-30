@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/httpapi"
 )
 
@@ -31,17 +32,17 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 
 	request, decodeErr := DecodeCredentialsRequest(r)
 	if decodeErr != nil {
-		httpapi.WriteError(w, r, decodeErr)
+		apierror.WriteError(w, r, decodeErr)
 		return
 	}
 	if h == nil || h.service == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("auth handler service is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("auth handler service is not configured")))
 		return
 	}
 
 	result, registerErr := h.service.Register(r.Context(), request.Email, request.Password)
 	if registerErr != nil {
-		httpapi.WriteError(w, r, registerErr)
+		apierror.WriteError(w, r, registerErr)
 		return
 	}
 
@@ -60,17 +61,17 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	request, decodeErr := DecodeCredentialsRequest(r)
 	if decodeErr != nil {
-		httpapi.WriteError(w, r, decodeErr)
+		apierror.WriteError(w, r, decodeErr)
 		return
 	}
 	if h == nil || h.service == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("auth handler service is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("auth handler service is not configured")))
 		return
 	}
 
 	result, loginErr := h.service.Login(r.Context(), request.Email, request.Password)
 	if loginErr != nil {
-		httpapi.WriteError(w, r, loginErr)
+		apierror.WriteError(w, r, loginErr)
 		return
 	}
 

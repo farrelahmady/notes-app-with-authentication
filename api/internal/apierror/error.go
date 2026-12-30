@@ -14,6 +14,8 @@ package apierror
 
 import (
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 )
 
@@ -24,6 +26,8 @@ const (
 	CodeInvalidCredentials = "INVALID_CREDENTIALS"
 	CodeNotFound           = "NOT_FOUND"
 	CodeEmailAlreadyExists = "EMAIL_ALREADY_EXISTS"
+	CodeInternalError      = "INTERNAL_ERROR"
+	CodeMethodNotAllowed   = "method_not_allowed"
 )
 
 // Canonical error messages from the API contract.
@@ -33,6 +37,8 @@ const (
 	MessageInvalidCredentials = "Email atau password salah."
 	MessageNotFound           = "Data tidak ditemukan."
 	MessageEmailAlreadyExists = "Email sudah terdaftar."
+	MessageInternalError      = "Internal server error."
+	MessageMethodNotAllowed   = "Method not allowed."
 )
 
 // HTTP status codes associated with the canonical error constructors.
@@ -42,6 +48,8 @@ const (
 	StatusInvalidCredentials = http.StatusUnauthorized
 	StatusNotFound           = http.StatusNotFound
 	StatusEmailAlreadyExists = http.StatusConflict
+	StatusInternalError      = http.StatusInternalServerError
+	StatusMethodNotAllowed   = http.StatusMethodNotAllowed
 )
 
 // ErrorEnvelope is the complete API error response wrapper. It intentionally
@@ -118,6 +126,94 @@ func EmailAlreadyExists() ErrorEnvelope {
 			Message: MessageEmailAlreadyExists,
 		},
 	}
+}
+
+// ValidationError wraps Validation in the internal APIError carrier so
+// services and handlers can propagate the canonical 400 response.
+func ValidationError(details map[string]string) *APIError {
+	return &APIError{Status: StatusValidationError, Envelope: Validation(details)}
+}
+
+// UnauthenticatedError wraps Unauthenticated in the APIError carrier.
+func UnauthenticatedError() *APIError {
+	return &APIError{Status: StatusUnauthenticated, Envelope: Unauthenticated()}
+}
+
+// InvalidCredentialsError wraps InvalidCredentials in the APIError carrier.
+func InvalidCredentialsError() *APIError {
+	return &APIError{Status: StatusInvalidCredentials, Envelope: InvalidCredentials()}
+}
+
+// NotFoundError wraps NotFound in the APIError carrier.
+func NotFoundError() *APIError {
+	return &APIError{Status: StatusNotFound, Envelope: NotFound()}
+}
+
+// EmailAlreadyExistsError wraps EmailAlreadyExists in the APIError carrier.
+func EmailAlreadyExistsError() *APIError {
+	return &APIError{Status: StatusEmailAlreadyExists, Envelope: EmailAlreadyExists()}
+}
+
+// InternalError returns the generic 500 error. The cause is retained only for
+// server-side logging and is never written to the response body.
+func InternalError(cause error) *APIError {
+	return &APIError{
+		Status: StatusInternalError,
+		Envelope: ErrorEnvelope{Error: ErrorBody{
+			Code:    CodeInternalError,
+			Message: MessageInternalError,
+		}},
+		cause: cause,
+	}
+}
+
+// MethodNotAllowedError returns the canonical 405 envelope used by the router
+// method fallback.
+func MethodNotAllowedError() *APIError {
+	return &APIError{
+		Status: StatusMethodNotAllowed,
+		Envelope: ErrorEnvelope{Error: ErrorBody{
+			Code:    CodeMethodNotAllowed,
+			Message: MessageMethodNotAllowed,
+		}},
+	}
+}
+
+// WriteError is the single path for propagating typed internal errors to an
+// HTTP response. Internal causes are logged with the request ID; the response
+// body only ever contains the safe canonical envelope.
+func WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	apiErr := asAPIError(err)
+	requestID := EnsureRequestID(r)
+	if r != nil {
+		r = r.WithContext(WithRequestID(r.Context(), requestID))
+	}
+	if apiErr.Status >= http.StatusInternalServerError {
+		log.Printf(
+			"request_id=%s status=%d code=%s internal error: %v",
+			requestID,
+			apiErr.Status,
+			apiErr.Envelope.Error.Code,
+			apiErr.Cause(),
+		)
+	}
+	Write(w, r, apiErr.Status, apiErr.Envelope)
+}
+
+func asAPIError(err error) *APIError {
+	if err == nil {
+		return InternalError(errors.New("nil error"))
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr != nil {
+		status := apiErr.Status
+		body := apiErr.Envelope.Error
+		if status < 400 || status > 599 || body.Code == "" || body.Message == "" {
+			return InternalError(apiErr)
+		}
+		return apiErr
+	}
+	return InternalError(err)
 }
 
 // Write is the single path for writing API error responses. It always sets

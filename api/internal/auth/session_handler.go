@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/httpapi"
 )
 
@@ -17,17 +18,17 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) {
 
 	principal, ok := PrincipalFromContext(r.Context())
 	if !ok {
-		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		apierror.WriteError(w, r, apierror.UnauthenticatedError())
 		return
 	}
 	if h == nil || h.service == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("auth handler service is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("auth handler service is not configured")))
 		return
 	}
 
 	user, apiErr := h.service.SessionUser(r.Context(), principal.UserID)
 	if apiErr != nil {
-		httpapi.WriteError(w, r, apiErr)
+		apierror.WriteError(w, r, apiErr)
 		return
 	}
 	httpapi.WriteSuccess(w, r, http.StatusOK, user)
@@ -43,16 +44,16 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 
 	principal, ok := PrincipalFromContext(r.Context())
 	if !ok {
-		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		apierror.WriteError(w, r, apierror.UnauthenticatedError())
 		return
 	}
 	if h == nil || h.service == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("auth handler service is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("auth handler service is not configured")))
 		return
 	}
 
 	if apiErr := h.service.Logout(r.Context(), principal.SessionID, principal.UserID); apiErr != nil {
-		httpapi.WriteError(w, r, apiErr)
+		apierror.WriteError(w, r, apiErr)
 		return
 	}
 

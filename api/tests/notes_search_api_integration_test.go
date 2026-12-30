@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth/session"
 	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/notes"
@@ -409,7 +410,7 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 		}
 	}
 
-	assertSearch400 := func(t *testing.T, target, wantCode string) {
+	assertSearch400 := func(t *testing.T, target string) {
 		t.Helper()
 		rec := performNotesReadRequest(router, target, token, true)
 		if rec.Code != http.StatusBadRequest {
@@ -439,78 +440,57 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 		if !ok {
 			t.Fatalf("400 missing error object: %s", rec.Body.String())
 		}
-		if errorObject["code"] != httpapi.CodeValidationError || errorObject["message"] != httpapi.MessageValidationError {
+		if errorObject["code"] != apierror.CodeValidationError || errorObject["message"] != apierror.MessageValidationError {
 			t.Fatalf("400 error = %#v", errorObject)
 		}
 		if errorObject["requestId"] != headerID {
 			t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
 		}
-		details, ok := errorObject["details"].([]any)
+		details, ok := errorObject["details"].(map[string]any)
 		if !ok || len(details) == 0 {
-			t.Fatalf("400 details = %#v, want non-empty array", errorObject["details"])
+			t.Fatalf("400 details = %#v, want non-empty object", errorObject["details"])
 		}
-		found := false
-		for _, raw := range details {
-			detail, ok := raw.(map[string]any)
-			if !ok {
-				t.Fatalf("detail = %#v, want object", raw)
-			}
-			if detail["field"] == notes.FieldQuery && detail["code"] == wantCode {
-				if message, _ := detail["message"].(string); strings.TrimSpace(message) == "" {
-					t.Fatalf("detail message is empty: %#v", detail)
-				}
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("details = %#v, want field=%q code=%q", details, notes.FieldQuery, wantCode)
+		if message, _ := details[notes.FieldQuery].(string); strings.TrimSpace(message) == "" {
+			t.Fatalf("details = %#v, want non-empty message for %q", details, notes.FieldQuery)
 		}
 		assertNoInternalLeak(t, rec.Body.String(), forbiddenNotes...)
 	}
 
 	for _, tc := range []struct {
-		name     string
-		target   string
-		wantCode string
+		name   string
+		target string
 	}{
 		{
-			name:     "101 ascii",
-			target:   "/api/v1/notes?" + url.Values{"q": {strings.Repeat("a", 101)}}.Encode(),
-			wantCode: httpapi.DetailCodeMaxLength,
+			name:   "101 ascii",
+			target: "/api/v1/notes?" + url.Values{"q": {strings.Repeat("a", 101)}}.Encode(),
 		},
 		{
-			name:     "101 multibyte",
-			target:   "/api/v1/notes?" + url.Values{"q": {strings.Repeat("é", 101)}}.Encode(),
-			wantCode: httpapi.DetailCodeMaxLength,
+			name:   "101 multibyte",
+			target: "/api/v1/notes?" + url.Values{"q": {strings.Repeat("é", 101)}}.Encode(),
 		},
 		{
-			name:     "101 emoji multibyte",
-			target:   "/api/v1/notes?" + url.Values{"q": {strings.Repeat("😀", 101)}}.Encode(),
-			wantCode: httpapi.DetailCodeMaxLength,
+			name:   "101 emoji multibyte",
+			target: "/api/v1/notes?" + url.Values{"q": {strings.Repeat("😀", 101)}}.Encode(),
 		},
 		{
-			name:     "101 after trim",
-			target:   "/api/v1/notes?" + url.Values{"q": {"  " + strings.Repeat("a", 101) + "  "}}.Encode(),
-			wantCode: httpapi.DetailCodeMaxLength,
+			name:   "101 after trim",
+			target: "/api/v1/notes?" + url.Values{"q": {"  " + strings.Repeat("a", 101) + "  "}}.Encode(),
 		},
 		{
-			name:     "invalid utf8 ff",
-			target:   "/api/v1/notes?q=%FF",
-			wantCode: notes.DetailCodeInvalidValue,
+			name:   "invalid utf8 ff",
+			target: "/api/v1/notes?q=%FF",
 		},
 		{
-			name:     "invalid utf8 truncated sequence",
-			target:   "/api/v1/notes?q=%C3%28",
-			wantCode: notes.DetailCodeInvalidValue,
+			name:   "invalid utf8 truncated sequence",
+			target: "/api/v1/notes?q=%C3%28",
 		},
 		{
-			name:     "nul byte",
-			target:   "/api/v1/notes?q=a%00b",
-			wantCode: notes.DetailCodeInvalidValue,
+			name:   "nul byte",
+			target: "/api/v1/notes?q=a%00b",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assertSearch400(t, tc.target, tc.wantCode)
+			assertSearch400(t, tc.target)
 		})
 	}
 
@@ -564,7 +544,7 @@ func TestNotesSearchAPIAcceptanceValidationBoundaryAndAuthOrderIntegration(t *te
 				if !ok || len(errorObject) != 3 {
 					t.Fatalf("401 error = %#v, want code, message, requestId", envelope["error"])
 				}
-				if errorObject["code"] != httpapi.CodeUnauthorized || errorObject["message"] != httpapi.MessageUnauthorized {
+				if errorObject["code"] != apierror.CodeUnauthenticated || errorObject["message"] != apierror.MessageUnauthenticated {
 					t.Fatalf("401 error = %#v", errorObject)
 				}
 				if errorObject["requestId"] != headerID {

@@ -11,16 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/httpapi"
 )
 
 func TestNormalizeSearchQueryTrimEmptyAndLength(t *testing.T) {
 	cases := []struct {
-		name     string
-		raw      string
-		want     string
-		wantCode string
+		name      string
+		raw       string
+		want      string
+		wantError bool
 	}{
 		{name: "absent empty", raw: "", want: ""},
 		{name: "ascii whitespace", raw: " \t\n\r ", want: ""},
@@ -30,30 +31,35 @@ func TestNormalizeSearchQueryTrimEmptyAndLength(t *testing.T) {
 		{name: "exactly 100 ascii", raw: strings.Repeat("a", 100), want: strings.Repeat("a", 100)},
 		{name: "exactly 100 multibyte", raw: strings.Repeat("é", 100), want: strings.Repeat("é", 100)},
 		{name: "trimmed 100 surrounded by whitespace", raw: " \t" + strings.Repeat("a", 100) + "\u00a0", want: strings.Repeat("a", 100)},
-		{name: "101 ascii", raw: strings.Repeat("a", 101), wantCode: httpapi.DetailCodeMaxLength},
-		{name: "101 multibyte", raw: strings.Repeat("é", 101), wantCode: httpapi.DetailCodeMaxLength},
-		{name: "101 after trim", raw: "  " + strings.Repeat("a", 101) + "  ", wantCode: httpapi.DetailCodeMaxLength},
-		{name: "invalid utf8", raw: "bad\xffquery", wantCode: DetailCodeInvalidValue},
-		{name: "nul byte", raw: "a\x00b", wantCode: DetailCodeInvalidValue},
+		{name: "101 ascii", raw: strings.Repeat("a", 101), wantError: true},
+		{name: "101 multibyte", raw: strings.Repeat("é", 101), wantError: true},
+		{name: "101 after trim", raw: "  " + strings.Repeat("a", 101) + "  ", wantError: true},
+		{name: "invalid utf8", raw: "bad\xffquery", wantError: true},
+		{name: "nul byte", raw: "a\x00b", wantError: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, apiErr := normalizeSearchQuery(tc.raw)
-			if tc.wantCode != "" {
+			if tc.wantError {
 				if apiErr == nil {
-					t.Fatalf("normalizeSearchQuery(%q) error = nil, want code %s", tc.raw, tc.wantCode)
+					t.Fatalf("normalizeSearchQuery(%q) error = nil, want validation error", tc.raw)
 				}
-				if apiErr.Status != http.StatusBadRequest || apiErr.Code != httpapi.CodeValidationError {
-					t.Fatalf("error = (%d, %s), want 400 VALIDATION_ERROR", apiErr.Status, apiErr.Code)
+				if apiErr.Status != http.StatusBadRequest || apiErr.Envelope.Error.Code != apierror.CodeValidationError {
+					t.Fatalf("error = %+v, want 400 VALIDATION_ERROR", apiErr)
 				}
-				if len(apiErr.Details) != 1 || apiErr.Details[0].Field != FieldQuery || apiErr.Details[0].Code != tc.wantCode {
-					t.Fatalf("details = %#v, want field=%q code=%q", apiErr.Details, FieldQuery, tc.wantCode)
+				if apiErr.Envelope.Error.Message != apierror.MessageValidationError {
+					t.Fatalf("message = %q, want %q", apiErr.Envelope.Error.Message, apierror.MessageValidationError)
 				}
-				if strings.TrimSpace(apiErr.Details[0].Message) == "" {
-					t.Fatalf("detail message is empty: %#v", apiErr.Details[0])
+				details := apiErr.Envelope.Error.Details
+				if len(details) != 1 {
+					t.Fatalf("details = %#v, want 1 entry", details)
 				}
-				if strings.Contains(apiErr.Details[0].Message, tc.raw) && tc.raw != "" {
-					t.Fatalf("detail message echoed input: %#v", apiErr.Details[0])
+				message := details[FieldQuery]
+				if strings.TrimSpace(message) == "" {
+					t.Fatalf("detail message is empty: %#v", details)
+				}
+				if strings.Contains(message, tc.raw) && tc.raw != "" {
+					t.Fatalf("detail message echoed input: %#v", details)
 				}
 				return
 			}
@@ -233,37 +239,31 @@ func TestHandlerListSearchValidationErrorsDoNotTouchStore(t *testing.T) {
 	cases := []struct {
 		name      string
 		target    string
-		wantCode  string
 		wantField string
 	}{
 		{
 			name:      "101 ascii",
 			target:    "/api/v1/notes?" + url.Values{"q": {strings.Repeat("a", 101)}}.Encode(),
-			wantCode:  httpapi.DetailCodeMaxLength,
 			wantField: FieldQuery,
 		},
 		{
 			name:      "101 multibyte",
 			target:    "/api/v1/notes?" + url.Values{"q": {strings.Repeat("é", 101)}}.Encode(),
-			wantCode:  httpapi.DetailCodeMaxLength,
 			wantField: FieldQuery,
 		},
 		{
 			name:      "101 after trim",
 			target:    "/api/v1/notes?" + url.Values{"q": {"  " + strings.Repeat("a", 101) + "  "}}.Encode(),
-			wantCode:  httpapi.DetailCodeMaxLength,
 			wantField: FieldQuery,
 		},
 		{
 			name:      "invalid utf8",
 			target:    "/api/v1/notes?q=%FF",
-			wantCode:  DetailCodeInvalidValue,
 			wantField: FieldQuery,
 		},
 		{
 			name:      "nul byte",
 			target:    "/api/v1/notes?q=a%00b",
-			wantCode:  DetailCodeInvalidValue,
 			wantField: FieldQuery,
 		},
 	}
@@ -275,7 +275,7 @@ func TestHandlerListSearchValidationErrorsDoNotTouchStore(t *testing.T) {
 
 			NewHandler(store).List(rec, requestWithPrincipal(http.MethodGet, tc.target, 7))
 
-			assertNoteValidationError(t, rec, tc.wantField, tc.wantCode)
+			assertNoteValidationError(t, rec, tc.wantField)
 			if base.calls != 0 || store.searchCalls != 0 {
 				t.Fatalf("calls: list=%d search=%d, want 0", base.calls, store.searchCalls)
 			}
@@ -331,7 +331,7 @@ func TestHandlerListSearchUnauthenticatedWinsOverInvalidQ(t *testing.T) {
 			}
 			envelope := decodeTestEnvelope(t, rec)
 			errorObject := envelope["error"].(map[string]any)
-			if errorObject["code"] != httpapi.CodeUnauthorized {
+			if errorObject["code"] != apierror.CodeUnauthenticated {
 				t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
 			}
 			if base.calls != 0 || store.searchCalls != 0 {
@@ -359,7 +359,7 @@ func TestHandlerListSearchStoreErrorReturnsGeneric500(t *testing.T) {
 	}
 	envelope := decodeTestEnvelope(t, rec)
 	errorObject := envelope["error"].(map[string]any)
-	if errorObject["code"] != httpapi.CodeInternalError {
+	if errorObject["code"] != apierror.CodeInternalError {
 		t.Fatalf("error.code = %v, want INTERNAL_ERROR", errorObject["code"])
 	}
 }
@@ -378,7 +378,7 @@ func TestHandlerListSearchRequiresSearchCapableStore(t *testing.T) {
 	}
 	envelope := decodeTestEnvelope(t, rec)
 	errorObject := envelope["error"].(map[string]any)
-	if errorObject["code"] != httpapi.CodeInternalError {
+	if errorObject["code"] != apierror.CodeInternalError {
 		t.Fatalf("error.code = %v, want INTERNAL_ERROR", errorObject["code"])
 	}
 }

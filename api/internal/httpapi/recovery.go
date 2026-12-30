@@ -5,6 +5,8 @@ import (
 	"log"
 	"net/http"
 	"runtime/debug"
+
+	"peo.local/app/internal/apierror"
 )
 
 // RecoverJSON recovers from panics in downstream handlers. The panic value and
@@ -14,13 +16,10 @@ func RecoverJSON(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				requestID := RequestIDFromContext(r.Context())
-				if requestID == "" {
-					requestID = newRequestID()
-					r = r.WithContext(WithRequestID(r.Context(), requestID))
-				}
+				requestID := apierror.EnsureRequestID(r)
+				r = r.WithContext(apierror.WithRequestID(r.Context(), requestID))
 				log.Printf("request_id=%s panic recovered: %v\n%s", requestID, rec, debug.Stack())
-				WriteError(w, r, Internal(fmt.Errorf("panic: %v", rec)))
+				apierror.WriteError(w, r, apierror.InternalError(fmt.Errorf("panic: %v", rec)))
 			}
 		}()
 		next.ServeHTTP(w, r)

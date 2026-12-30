@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/auth/session"
-	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/notes"
 )
 
@@ -48,29 +48,20 @@ func assertNotesWriteValidationError(t *testing.T, rec *httptest.ResponseRecorde
 	if !ok {
 		t.Fatalf("400 missing error object: %s", rec.Body.String())
 	}
-	if errorObject["code"] != httpapi.CodeValidationError || errorObject["message"] != httpapi.MessageValidationError {
+	if errorObject["code"] != apierror.CodeValidationError || errorObject["message"] != apierror.MessageValidationError {
 		t.Fatalf("400 error = %#v", errorObject)
 	}
 	if errorObject["requestId"] != headerID {
 		t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
 	}
-	details, ok := errorObject["details"].([]any)
+	details, ok := errorObject["details"].(map[string]any)
 	if !ok || len(details) == 0 {
-		t.Fatalf("400 details = %#v, want non-empty array", errorObject["details"])
+		t.Fatalf("400 details = %#v, want non-empty object", errorObject["details"])
 	}
-	for _, raw := range details {
-		detail, ok := raw.(map[string]any)
-		if !ok {
-			t.Fatalf("400 detail = %#v, want object", raw)
-		}
-		if field, _ := detail["field"].(string); field == "" {
-			t.Fatalf("400 detail missing field: %#v", detail)
-		}
-		if code, _ := detail["code"].(string); code == "" {
-			t.Fatalf("400 detail missing code: %#v", detail)
-		}
-		if message, _ := detail["message"].(string); strings.TrimSpace(message) == "" {
-			t.Fatalf("400 detail missing message: %#v", detail)
+	for field, raw := range details {
+		message, _ := raw.(string)
+		if strings.TrimSpace(field) == "" || strings.TrimSpace(message) == "" {
+			t.Fatalf("400 detail = (%q, %#v), want non-empty field and message", field, raw)
 		}
 	}
 	assertNoInternalLeak(t, rec.Body.String(), forbidden...)
@@ -301,8 +292,9 @@ func TestNotesWriteAPIInvalidPayloadsDoNotMutateIntegration(t *testing.T) {
 		})
 	}
 
-	// An invalid payload is still rejected with 400 even when the path id is
-	// invalid, before any lookup or mutation.
+	// The path id format is validated first, so an invalid id is rejected with
+	// 400 details.id before any lookup or mutation even if the payload is also
+	// invalid.
 	rec := performNotesWriteRequest(router, http.MethodPut, "/api/v1/notes/not-an-id", token, true, `{"title":"","content":"b"}`)
 	assertNotesWriteValidationError(t, rec)
 	if got := countOwnerNotes(); got != beforeCount {
@@ -365,32 +357,39 @@ func TestNotesWriteAPIOwnershipIsolationAndUniform404Integration(t *testing.T) {
 		t.Fatalf("other note changed by owner attempts: before=%+v after=%+v", otherBefore, afterOther)
 	}
 
-	// Missing ids and invalid ids produce the same opaque 404 bodies as
-	// foreign-owned notes for both PUT and DELETE.
+	// Missing valid ids produce the same opaque 404 bodies as foreign-owned
+	// notes for both PUT and DELETE.
 	missingUpdate := performNotesWriteRequest(router, http.MethodPut, "/api/v1/notes/999999999", ownerToken, true, `{"title":"x","content":"y"}`)
 	missingUpdateNormalized := assertNotesReadNotFound(t, missingUpdate)
 	missingDelete := performNotesWriteRequest(router, http.MethodDelete, "/api/v1/notes/999999999", ownerToken, true, "")
 	missingDeleteNormalized := assertNotesReadNotFound(t, missingDelete)
-
-	invalidIDs := []string{"not-a-number", "12abc", "0", "-1", "999999999999999999999999999999"}
-	for _, invalidID := range invalidIDs {
-		target := "/api/v1/notes/" + invalidID
-		updateRec := performNotesWriteRequest(router, http.MethodPut, target, ownerToken, true, `{"title":"x","content":"y"}`)
-		updateNormalized := assertNotesReadNotFound(t, updateRec)
-		if updateNormalized != missingUpdateNormalized || updateNormalized != foreignUpdateNormalized || updateNormalized != ownerAgainstOtherUpdateNormalized {
-			t.Fatalf("PUT 404 for id %q differs: got %s, missing %s, foreign %s", invalidID, updateNormalized, missingUpdateNormalized, foreignUpdateNormalized)
-		}
-		deleteRec := performNotesWriteRequest(router, http.MethodDelete, target, ownerToken, true, "")
-		deleteNormalized := assertNotesReadNotFound(t, deleteRec)
-		if deleteNormalized != missingDeleteNormalized || deleteNormalized != foreignDeleteNormalized || deleteNormalized != ownerAgainstOtherDeleteNormalized {
-			t.Fatalf("DELETE 404 for id %q differs: got %s, missing %s, foreign %s", invalidID, deleteNormalized, missingDeleteNormalized, foreignDeleteNormalized)
-		}
-	}
 	if missingUpdateNormalized != foreignUpdateNormalized || missingUpdateNormalized != ownerAgainstOtherUpdateNormalized {
 		t.Fatalf("PUT 404 bodies differ: missing=%s foreign=%s otherForeign=%s", missingUpdateNormalized, foreignUpdateNormalized, ownerAgainstOtherUpdateNormalized)
 	}
 	if missingDeleteNormalized != foreignDeleteNormalized || missingDeleteNormalized != ownerAgainstOtherDeleteNormalized {
 		t.Fatalf("DELETE 404 bodies differ: missing=%s foreign=%s otherForeign=%s", missingDeleteNormalized, foreignDeleteNormalized, ownerAgainstOtherDeleteNormalized)
+	}
+
+	// Malformed ids produce a uniform 400 VALIDATION_ERROR with details.id for
+	// both PUT and DELETE.
+	invalidIDs := []string{"not-a-number", "12abc", "0", "-1", "999999999999999999999999999999"}
+	for _, invalidID := range invalidIDs {
+		target := "/api/v1/notes/" + invalidID
+		for _, method := range []string{http.MethodPut, http.MethodDelete} {
+			t.Run(method+" invalid id "+invalidID, func(t *testing.T) {
+				body := ""
+				if method == http.MethodPut {
+					body = `{"title":"x","content":"y"}`
+				}
+				rec := performNotesWriteRequest(router, method, target, ownerToken, true, body)
+				assertNotesWriteValidationError(t, rec)
+				envelope := decodeRegisterJSON(t, rec.Body.Bytes())
+				details := envelope["error"].(map[string]any)["details"].(map[string]any)
+				if message, _ := details["id"].(string); strings.TrimSpace(message) == "" {
+					t.Fatalf("details = %#v, want non-empty id message", details)
+				}
+			})
+		}
 	}
 
 	// Both notes remain intact and still readable by their owners.
@@ -475,7 +474,7 @@ func TestNotesWriteAPIUnauthorizedFailClosedIntegration(t *testing.T) {
 				if !ok || len(errorObject) != 3 {
 					t.Fatalf("401 error = %#v, want code, message, requestId", envelope["error"])
 				}
-				if errorObject["code"] != httpapi.CodeUnauthorized || errorObject["message"] != httpapi.MessageUnauthorized {
+				if errorObject["code"] != apierror.CodeUnauthenticated || errorObject["message"] != apierror.MessageUnauthenticated {
 					t.Fatalf("401 error = %#v", errorObject)
 				}
 				if errorObject["requestId"] != headerID {

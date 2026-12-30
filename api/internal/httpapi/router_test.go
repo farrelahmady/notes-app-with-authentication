@@ -32,7 +32,7 @@ func TestRouterJSONFallbacks(t *testing.T) {
 			path:    "/missing",
 			status:  http.StatusNotFound,
 			code:    "NOT_FOUND",
-			message: "Resource not found.",
+			message: "Data tidak ditemukan.",
 		},
 		{
 			name:    "method not allowed fallback",

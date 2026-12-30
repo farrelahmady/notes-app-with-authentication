@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/app"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/auth/session"
@@ -333,15 +334,15 @@ func TestLoginFailureAndValidationAreGenericWithoutSessionsIntegration(t *testin
 	}
 
 	wrongRec := performLoginRequest(router, marshalRegisterBody(t, normalizedEmail, "WrongPassword123"))
-	wrongError := assertLoginErrorEnvelope(t, wrongRec, http.StatusUnauthorized, httpapi.CodeInvalidCredentials, false)
-	if wrongError["message"] != httpapi.MessageInvalidCredentials {
-		t.Fatalf("wrong password message = %v, want generic %q", wrongError["message"], httpapi.MessageInvalidCredentials)
+	wrongError := assertLoginErrorEnvelope(t, wrongRec, http.StatusUnauthorized, apierror.CodeInvalidCredentials, false)
+	if wrongError["message"] != apierror.MessageInvalidCredentials {
+		t.Fatalf("wrong password message = %v, want generic %q", wrongError["message"], apierror.MessageInvalidCredentials)
 	}
 	assertNoInternalLeak(t, wrongRec.Body.String(), plainPassword, "WrongPassword123", normalizedEmail, originalHash, "password_hash")
 
 	unknownEmail := "missing." + randomSuffix(t) + "@example.com"
 	unknownRec := performLoginRequest(router, marshalRegisterBody(t, unknownEmail, plainPassword))
-	unknownError := assertLoginErrorEnvelope(t, unknownRec, http.StatusUnauthorized, httpapi.CodeInvalidCredentials, false)
+	unknownError := assertLoginErrorEnvelope(t, unknownRec, http.StatusUnauthorized, apierror.CodeInvalidCredentials, false)
 	assertNoInternalLeak(t, unknownRec.Body.String(), plainPassword, unknownEmail, originalHash, "password_hash")
 	if unknownError["code"] != wrongError["code"] || unknownError["message"] != wrongError["message"] {
 		t.Fatalf("unknown email error = %#v, want identical to wrong password error %#v", unknownError, wrongError)
@@ -377,12 +378,18 @@ func TestLoginFailureAndValidationAreGenericWithoutSessionsIntegration(t *testin
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := performLoginRequest(router, tc.body)
-			assertLoginErrorEnvelope(t, rec, http.StatusBadRequest, httpapi.CodeValidationError, true)
+			assertLoginErrorEnvelope(t, rec, http.StatusBadRequest, apierror.CodeValidationError, true)
 			envelope := decodeRegisterJSON(t, rec.Body.Bytes())
 			errorObject := envelope["error"].(map[string]any)
-			details, ok := errorObject["details"].([]any)
+			details, ok := errorObject["details"].(map[string]any)
 			if !ok || len(details) == 0 {
-				t.Fatalf("validation details = %#v, want non-empty array", errorObject["details"])
+				t.Fatalf("validation details = %#v, want non-empty object", errorObject["details"])
+			}
+			for field, rawMessage := range details {
+				message, _ := rawMessage.(string)
+				if strings.TrimSpace(field) == "" || strings.TrimSpace(message) == "" {
+					t.Fatalf("validation detail = (%q, %#v), want non-empty field and message", field, rawMessage)
+				}
 			}
 			assertNoInternalLeak(t, rec.Body.String(), sentinelPassword, normalizedEmail, "not-an-email", "1234567", originalHash)
 		})
@@ -421,9 +428,9 @@ func TestLoginSessionInsertFailureReturnsGeneric500WithoutCookieIntegration(t *t
 	}
 	failingRouter := app.NewRouterWithConfig(failingRepo, config.SessionConfig{TTL: time.Hour, CookieSecure: false})
 	rec := performLoginRequest(failingRouter, marshalRegisterBody(t, normalizedEmail, plainPassword))
-	errorObject := assertLoginErrorEnvelope(t, rec, http.StatusInternalServerError, httpapi.CodeInternalError, false)
-	if errorObject["message"] != httpapi.MessageInternalError {
-		t.Fatalf("500 message = %v, want generic %q", errorObject["message"], httpapi.MessageInternalError)
+	errorObject := assertLoginErrorEnvelope(t, rec, http.StatusInternalServerError, apierror.CodeInternalError, false)
+	if errorObject["message"] != apierror.MessageInternalError {
+		t.Fatalf("500 message = %v, want generic %q", errorObject["message"], apierror.MessageInternalError)
 	}
 	assertNoInternalLeak(t, rec.Body.String(), plainPassword, normalizedEmail, "session insert failed")
 

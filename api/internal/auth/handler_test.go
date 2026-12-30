@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/store"
 )
@@ -34,6 +35,7 @@ func TestHandlerRegisterSuccessResponse(t *testing.T) {
 	handler := newRegisterHandler(repo)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register",
 		strings.NewReader(`{"email":"  User@Example.COM ","password":"s3cret-password"}`))
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -83,7 +85,7 @@ func TestHandlerRegisterErrorResponses(t *testing.T) {
 			repo:       &fakeUserRepository{},
 			body:       `{"email":"bad","password":"short-secret"}`,
 			wantStatus: http.StatusBadRequest,
-			wantCode:   httpapi.CodeValidationError,
+			wantCode:   apierror.CodeValidationError,
 			wantDetail: true,
 		},
 		{
@@ -91,7 +93,7 @@ func TestHandlerRegisterErrorResponses(t *testing.T) {
 			repo:       &fakeUserRepository{},
 			body:       `{"email":"user@example.com","password":"short-secret"`,
 			wantStatus: http.StatusBadRequest,
-			wantCode:   httpapi.CodeValidationError,
+			wantCode:   apierror.CodeValidationError,
 			wantDetail: true,
 		},
 		{
@@ -99,14 +101,14 @@ func TestHandlerRegisterErrorResponses(t *testing.T) {
 			repo:       &fakeUserRepository{createErr: store.ErrEmailAlreadyExists},
 			body:       `{"email":"user@example.com","password":"s3cret-password"}`,
 			wantStatus: http.StatusConflict,
-			wantCode:   httpapi.CodeEmailAlreadyExists,
+			wantCode:   apierror.CodeEmailAlreadyExists,
 		},
 		{
 			name:       "internal",
 			repo:       &fakeUserRepository{createErr: errors.New("SQL SELECT secret FROM users")},
 			body:       `{"email":"user@example.com","password":"s3cret-password"}`,
 			wantStatus: http.StatusInternalServerError,
-			wantCode:   httpapi.CodeInternalError,
+			wantCode:   apierror.CodeInternalError,
 		},
 	}
 
@@ -114,6 +116,7 @@ func TestHandlerRegisterErrorResponses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := newRegisterHandler(tc.repo)
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 
 			handler.ServeHTTP(rec, req)

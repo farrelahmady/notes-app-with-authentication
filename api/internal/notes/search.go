@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"peo.local/app/internal/httpapi"
+	"peo.local/app/internal/apierror"
 )
 
 const (
@@ -22,19 +22,19 @@ const (
 // empty string and no error, selecting the normal list path. Invalid UTF-8,
 // NUL characters, and trimmed queries longer than MaxSearchQueryRunes code
 // points produce a 400 VALIDATION_ERROR whose detail refers to field "q".
-func normalizeSearchQuery(raw string) (string, *httpapi.APIError) {
+func normalizeSearchQuery(raw string) (string, *apierror.APIError) {
 	if !utf8.ValidString(raw) {
-		return "", searchValidationError(DetailCodeInvalidValue, "Query parameter must be valid UTF-8.")
+		return "", searchValidationError("Pencarian harus berupa teks UTF-8 yang valid.")
 	}
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", nil
 	}
 	if strings.IndexByte(trimmed, 0) >= 0 {
-		return "", searchValidationError(DetailCodeInvalidValue, "Query parameter contains invalid characters.")
+		return "", searchValidationError("Pencarian berisi karakter yang tidak valid.")
 	}
 	if utf8.RuneCountInString(trimmed) > MaxSearchQueryRunes {
-		return "", searchValidationError(httpapi.DetailCodeMaxLength, "This field is too long.")
+		return "", searchValidationError("Pencarian maksimal 100 karakter.")
 	}
 	return trimmed, nil
 }
@@ -61,10 +61,6 @@ func SearchPattern(query string) string {
 	return "%" + EscapeLike(query) + "%"
 }
 
-func searchValidationError(code, message string) *httpapi.APIError {
-	return httpapi.Validation([]httpapi.ErrorDetail{{
-		Field:   FieldQuery,
-		Code:    code,
-		Message: message,
-	}})
+func searchValidationError(message string) *apierror.APIError {
+	return apierror.ValidationError(map[string]string{FieldQuery: message})
 }

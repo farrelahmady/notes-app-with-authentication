@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth/password"
 	"peo.local/app/internal/auth/session"
 	"peo.local/app/internal/config"
-	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/store"
 )
 
@@ -173,26 +173,26 @@ func (s *Service) SessionConfig() config.SessionConfig {
 // Argon2id, and creates the user. It never creates a session or returns
 // credentials. Duplicate emails are mapped to the canonical 409 error and any
 // unexpected failure to the generic 500 error.
-func (s *Service) Register(ctx context.Context, email, rawPassword string) (RegisterResult, *httpapi.APIError) {
+func (s *Service) Register(ctx context.Context, email, rawPassword string) (RegisterResult, *apierror.APIError) {
 	normalizedEmail, validationErr := ValidateCredentials(email, rawPassword)
 	if validationErr != nil {
 		return RegisterResult{}, validationErr
 	}
 	if s == nil || s.users == nil {
-		return RegisterResult{}, httpapi.Internal(errors.New("auth user repository is not configured"))
+		return RegisterResult{}, apierror.InternalError(errors.New("auth user repository is not configured"))
 	}
 
 	passwordHash, err := password.Hash(rawPassword)
 	if err != nil {
-		return RegisterResult{}, httpapi.Internal(err)
+		return RegisterResult{}, apierror.InternalError(err)
 	}
 
 	user, err := s.users.CreateUser(ctx, normalizedEmail, passwordHash)
 	if err != nil {
 		if errors.Is(err, store.ErrEmailAlreadyExists) {
-			return RegisterResult{}, httpapi.EmailConflict()
+			return RegisterResult{}, apierror.EmailAlreadyExistsError()
 		}
-		return RegisterResult{}, httpapi.Internal(err)
+		return RegisterResult{}, apierror.InternalError(err)
 	}
 
 	resultEmail := user.Email
@@ -210,42 +210,42 @@ func (s *Service) Register(ctx context.Context, email, rawPassword string) (Regi
 // plus the raw cookie token for the handler to set. Unknown emails and wrong
 // passwords return the same generic 401 INVALID_CREDENTIALS without creating a
 // session. Unexpected persistence failures become a generic 500.
-func (s *Service) Login(ctx context.Context, email, rawPassword string) (LoginResult, *httpapi.APIError) {
+func (s *Service) Login(ctx context.Context, email, rawPassword string) (LoginResult, *apierror.APIError) {
 	normalizedEmail, validationErr := ValidateCredentials(email, rawPassword)
 	if validationErr != nil {
 		return LoginResult{}, validationErr
 	}
 	if s == nil || s.finder == nil || s.sessions == nil {
-		return LoginResult{}, httpapi.Internal(errors.New("auth login dependencies are not configured"))
+		return LoginResult{}, apierror.InternalError(errors.New("auth login dependencies are not configured"))
 	}
 
 	user, err := s.finder.GetUserByEmail(ctx, normalizedEmail)
 	if err != nil {
 		if errors.Is(err, store.ErrUserNotFound) {
 			if dummyErr := s.verifyDummyPassword(rawPassword); dummyErr != nil {
-				return LoginResult{}, httpapi.Internal(dummyErr)
+				return LoginResult{}, apierror.InternalError(dummyErr)
 			}
-			return LoginResult{}, httpapi.InvalidCredentials()
+			return LoginResult{}, apierror.InvalidCredentialsError()
 		}
-		return LoginResult{}, httpapi.Internal(err)
+		return LoginResult{}, apierror.InternalError(err)
 	}
 
 	matched, verifyErr := password.Verify(rawPassword, user.PasswordHash)
 	if verifyErr != nil {
-		return LoginResult{}, httpapi.Internal(verifyErr)
+		return LoginResult{}, apierror.InternalError(verifyErr)
 	}
 	if !matched {
-		return LoginResult{}, httpapi.InvalidCredentials()
+		return LoginResult{}, apierror.InvalidCredentialsError()
 	}
 
 	token, err := session.GenerateToken()
 	if err != nil {
-		return LoginResult{}, httpapi.Internal(err)
+		return LoginResult{}, apierror.InternalError(err)
 	}
 	tokenHash := session.HashToken(token)
 	expiresAt := session.ExpiresAt(time.Now().UTC(), s.sessionConfig.TTL)
 	if _, err := s.sessions.CreateSession(ctx, user.ID, tokenHash, expiresAt); err != nil {
-		return LoginResult{}, httpapi.Internal(err)
+		return LoginResult{}, apierror.InternalError(err)
 	}
 
 	resultEmail := user.Email
@@ -272,16 +272,16 @@ func (s *Service) verifyDummyPassword(rawPassword string) error {
 // authenticated user. A missing user record caused by data inconsistency maps
 // to the same generic 401 as an invalid session; unexpected database failures
 // map to a generic 500.
-func (s *Service) SessionUser(ctx context.Context, userID int64) (UserPublic, *httpapi.APIError) {
+func (s *Service) SessionUser(ctx context.Context, userID int64) (UserPublic, *apierror.APIError) {
 	if s == nil || s.publicUsers == nil {
-		return UserPublic{}, httpapi.Internal(errors.New("auth public user repository is not configured"))
+		return UserPublic{}, apierror.InternalError(errors.New("auth public user repository is not configured"))
 	}
 	user, err := s.publicUsers.GetPublicUserByID(ctx, userID)
 	if err != nil {
 		if errors.Is(err, store.ErrUserNotFound) {
-			return UserPublic{}, httpapi.Unauthenticated()
+			return UserPublic{}, apierror.UnauthenticatedError()
 		}
-		return UserPublic{}, httpapi.Internal(err)
+		return UserPublic{}, apierror.InternalError(err)
 	}
 	return UserPublic{
 		ID:    strconv.FormatInt(user.ID, 10),
@@ -293,12 +293,12 @@ func (s *Service) SessionUser(ctx context.Context, userID int64) (UserPublic, *h
 // principal by setting revoked_at. A concurrent revocation is idempotent; any
 // database failure maps to a generic 500 so the caller never claims logout
 // succeeded.
-func (s *Service) Logout(ctx context.Context, sessionID, userID int64) *httpapi.APIError {
+func (s *Service) Logout(ctx context.Context, sessionID, userID int64) *apierror.APIError {
 	if s == nil || s.sessionRevoker == nil {
-		return httpapi.Internal(errors.New("auth session revoker is not configured"))
+		return apierror.InternalError(errors.New("auth session revoker is not configured"))
 	}
 	if err := s.sessionRevoker.RevokeByIDForUser(ctx, sessionID, userID); err != nil {
-		return httpapi.Internal(err)
+		return apierror.InternalError(err)
 	}
 	return nil
 }

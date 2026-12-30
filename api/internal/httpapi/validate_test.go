@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"peo.local/app/internal/apierror"
 )
 
 func emailRule(value string) FieldRule {
@@ -62,42 +64,38 @@ func TestValidateReturnsNilForValidInput(t *testing.T) {
 
 func TestValidateEmailRules(t *testing.T) {
 	cases := []struct {
-		name     string
-		value    string
-		wantCode string
+		name        string
+		value       string
+		wantMessage string
 	}{
-		{name: "required empty", value: "", wantCode: DetailCodeRequired},
-		{name: "required blank", value: "   ", wantCode: DetailCodeRequired},
-		{name: "missing at", value: "user.example.com", wantCode: DetailCodeInvalidEmail},
-		{name: "missing local", value: "@example.com", wantCode: DetailCodeInvalidEmail},
-		{name: "missing domain", value: "user@", wantCode: DetailCodeInvalidEmail},
-		{name: "missing tld", value: "user@example", wantCode: DetailCodeInvalidEmail},
-		{name: "spaces inside", value: "user @example.com", wantCode: DetailCodeInvalidEmail},
-		{name: "double dot local", value: "us..er@example.com", wantCode: DetailCodeInvalidEmail},
-		{name: "valid trimmed", value: "  user.name+tag@example.co.id  ", wantCode: ""},
+		{name: "required empty", value: "", wantMessage: messageFieldRequired},
+		{name: "required blank", value: "   ", wantMessage: messageFieldRequired},
+		{name: "missing at", value: "user.example.com", wantMessage: messageEmailInvalid},
+		{name: "missing local", value: "@example.com", wantMessage: messageEmailInvalid},
+		{name: "missing domain", value: "user@", wantMessage: messageEmailInvalid},
+		{name: "missing tld", value: "user@example", wantMessage: messageEmailInvalid},
+		{name: "spaces inside", value: "user @example.com", wantMessage: messageEmailInvalid},
+		{name: "double dot local", value: "us..er@example.com", wantMessage: messageEmailInvalid},
+		{name: "valid trimmed", value: "  user.name+tag@example.co.id  ", wantMessage: ""},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Validate([]FieldRule{emailRule(tc.value)})
-			if tc.wantCode == "" {
+			if tc.wantMessage == "" {
 				if err != nil {
 					t.Fatalf("Validate() = %v, want nil", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("Validate() = nil, want detail %q", tc.wantCode)
+				t.Fatalf("Validate() = nil, want %q", tc.wantMessage)
 			}
-			if err.Status != http.StatusBadRequest || err.Code != CodeValidationError || err.Message != MessageValidationError {
+			if err.Status != http.StatusBadRequest || err.Envelope.Error.Code != apierror.CodeValidationError || err.Envelope.Error.Message != apierror.MessageValidationError {
 				t.Fatalf("unexpected APIError: %+v", err)
 			}
-			if len(err.Details) != 1 {
-				t.Fatalf("details = %#v, want 1 entry", err.Details)
-			}
-			detail := err.Details[0]
-			if detail.Field != "email" || detail.Code != tc.wantCode || detail.Message == "" {
-				t.Fatalf("unexpected detail: %+v", detail)
+			if len(err.Envelope.Error.Details) != 1 || err.Envelope.Error.Details["email"] != tc.wantMessage {
+				t.Fatalf("details = %#v, want email=%q", err.Envelope.Error.Details, tc.wantMessage)
 			}
 		})
 	}
@@ -108,8 +106,8 @@ func TestValidateEmailLengthBounds(t *testing.T) {
 	domain := "example.com"
 	tooLong := local + "@" + domain
 	err := Validate([]FieldRule{emailRule(tooLong)})
-	if err == nil || len(err.Details) != 1 || err.Details[0].Code != DetailCodeInvalidEmail {
-		t.Fatalf("overlong local part = %+v, want invalid_email", err)
+	if err == nil || err.Envelope.Error.Details["email"] != messageEmailInvalid {
+		t.Fatalf("overlong local part = %+v, want invalid email message", err)
 	}
 
 	// A long but valid address within the configured max runes.
@@ -127,40 +125,36 @@ func TestValidateEmailLengthBounds(t *testing.T) {
 		Format:   FormatEmail,
 		MaxRunes: 10,
 	}})
-	if maxErr == nil || len(maxErr.Details) != 1 || maxErr.Details[0].Code != DetailCodeMaxLength {
-		t.Fatalf("email max runes = %+v, want max_length", maxErr)
+	if maxErr == nil || maxErr.Envelope.Error.Details["email"] != messageFieldTooLong {
+		t.Fatalf("email max runes = %+v, want too long message", maxErr)
 	}
 }
 
 func TestValidatePasswordRules(t *testing.T) {
 	cases := []struct {
-		name     string
-		value    string
-		wantCode string
+		name        string
+		value       string
+		wantMessage string
 	}{
-		{name: "required empty", value: "", wantCode: DetailCodeRequired},
-		{name: "too short", value: "1234567", wantCode: DetailCodeMinLength},
-		{name: "exactly eight pass", value: "12345678", wantCode: ""},
-		{name: "no trim counts spaces", value: "1234567 ", wantCode: ""},
-		{name: "unicode eight runes pass", value: "éééééééé", wantCode: ""},
-		{name: "unicode seven runes fail despite bytes", value: "ééééééé", wantCode: DetailCodeMinLength},
+		{name: "required empty", value: "", wantMessage: messageFieldRequired},
+		{name: "too short", value: "1234567", wantMessage: messageFieldTooShort},
+		{name: "exactly eight pass", value: "12345678", wantMessage: ""},
+		{name: "no trim counts spaces", value: "1234567 ", wantMessage: ""},
+		{name: "unicode eight runes pass", value: "éééééééé", wantMessage: ""},
+		{name: "unicode seven runes fail despite bytes", value: "ééééééé", wantMessage: messageFieldTooShort},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Validate([]FieldRule{passwordRule(tc.value)})
-			if tc.wantCode == "" {
+			if tc.wantMessage == "" {
 				if err != nil {
 					t.Fatalf("Validate() = %v, want nil", err)
 				}
 				return
 			}
-			if err == nil || len(err.Details) != 1 {
-				t.Fatalf("Validate() = %+v, want 1 detail %q", err, tc.wantCode)
-			}
-			detail := err.Details[0]
-			if detail.Field != "password" || detail.Code != tc.wantCode {
-				t.Fatalf("unexpected detail: %+v", detail)
+			if err == nil || err.Envelope.Error.Details["password"] != tc.wantMessage {
+				t.Fatalf("Validate() = %+v, want %q", err, tc.wantMessage)
 			}
 		})
 	}
@@ -173,20 +167,20 @@ func TestValidatePasswordIsNotTrimmed(t *testing.T) {
 	}
 	// Seven raw runes fail even though the content has no trimming applied.
 	err := Validate([]FieldRule{passwordRule(" abcde ")})
-	if err == nil || len(err.Details) != 1 || err.Details[0].Code != DetailCodeMinLength {
-		t.Fatalf("password with 7 raw runes = %+v, want min_length", err)
+	if err == nil || err.Envelope.Error.Details["password"] != messageFieldTooShort {
+		t.Fatalf("password with 7 raw runes = %+v, want too short message", err)
 	}
 }
 
 func TestValidateTitleAndContentRequiredNonBlank(t *testing.T) {
 	titleErr := Validate([]FieldRule{titleRule("   ")})
-	if titleErr == nil || len(titleErr.Details) != 1 || titleErr.Details[0].Field != "title" || titleErr.Details[0].Code != DetailCodeRequired {
-		t.Fatalf("blank title = %+v, want required detail", titleErr)
+	if titleErr == nil || titleErr.Envelope.Error.Details["title"] != messageFieldRequired {
+		t.Fatalf("blank title = %+v, want required message", titleErr)
 	}
 
 	contentErr := Validate([]FieldRule{contentRule("\t\n ")})
-	if contentErr == nil || len(contentErr.Details) != 1 || contentErr.Details[0].Field != "content" || contentErr.Details[0].Code != DetailCodeRequired {
-		t.Fatalf("blank content = %+v, want required detail", contentErr)
+	if contentErr == nil || contentErr.Envelope.Error.Details["content"] != messageFieldRequired {
+		t.Fatalf("blank content = %+v, want required message", contentErr)
 	}
 
 	if err := Validate([]FieldRule{titleRule("  valid  "), contentRule("  body  ")}); err != nil {
@@ -194,8 +188,8 @@ func TestValidateTitleAndContentRequiredNonBlank(t *testing.T) {
 	}
 
 	maxErr := Validate([]FieldRule{titleRule(strings.Repeat("é", 201))})
-	if maxErr == nil || len(maxErr.Details) != 1 || maxErr.Details[0].Code != DetailCodeMaxLength {
-		t.Fatalf("overlong unicode title = %+v, want max_length", maxErr)
+	if maxErr == nil || maxErr.Envelope.Error.Details["title"] != messageFieldTooLong {
+		t.Fatalf("overlong unicode title = %+v, want too long message", maxErr)
 	}
 	if err := Validate([]FieldRule{titleRule(strings.Repeat("é", 200))}); err != nil {
 		t.Fatalf("200-rune unicode title = %v, want nil", err)
@@ -219,26 +213,22 @@ func TestValidateMultiFieldOrderingAndOneDetailPerField(t *testing.T) {
 	if err == nil {
 		t.Fatal("Validate() = nil, want validation error")
 	}
-	if err.Status != http.StatusBadRequest || err.Code != CodeValidationError || err.Message != MessageValidationError {
+	if err.Status != http.StatusBadRequest || err.Envelope.Error.Code != apierror.CodeValidationError || err.Envelope.Error.Message != apierror.MessageValidationError {
 		t.Fatalf("unexpected APIError: %+v", err)
 	}
 
-	want := []struct {
-		field string
-		code  string
-	}{
-		{"email", DetailCodeInvalidEmail},
-		{"password", DetailCodeMinLength},
-		{"title", DetailCodeRequired},
-		{"nickname", DetailCodeMinLength},
+	want := map[string]string{
+		"email":    messageEmailInvalid,
+		"password": messageFieldTooShort,
+		"title":    messageFieldRequired,
+		"nickname": messageFieldTooShort,
 	}
-	if len(err.Details) != len(want) {
-		t.Fatalf("details = %#v, want %d entries", err.Details, len(want))
+	if len(err.Envelope.Error.Details) != len(want) {
+		t.Fatalf("details = %#v, want %d entries", err.Envelope.Error.Details, len(want))
 	}
-	for i, w := range want {
-		got := err.Details[i]
-		if got.Field != w.field || got.Code != w.code || got.Message == "" {
-			t.Fatalf("details[%d] = %+v, want field=%q code=%q", i, got, w.field, w.code)
+	for field, message := range want {
+		if got := err.Envelope.Error.Details[field]; got != message {
+			t.Fatalf("details[%q] = %q, want %q", field, got, message)
 		}
 	}
 
@@ -252,7 +242,7 @@ func TestValidateMultiFieldOrderingAndOneDetailPerField(t *testing.T) {
 		MinRunes: 10,
 		MaxRunes: 20,
 	}})
-	if requiredFirst == nil || len(requiredFirst.Details) != 1 || requiredFirst.Details[0].Code != DetailCodeRequired {
+	if requiredFirst == nil || requiredFirst.Envelope.Error.Details["email"] != messageFieldRequired {
 		t.Fatalf("required precedence = %+v, want required", requiredFirst)
 	}
 
@@ -264,8 +254,8 @@ func TestValidateMultiFieldOrderingAndOneDetailPerField(t *testing.T) {
 		Format:   FormatEmail,
 		MinRunes: 10,
 	}})
-	if formatFirst == nil || len(formatFirst.Details) != 1 || formatFirst.Details[0].Code != DetailCodeInvalidEmail {
-		t.Fatalf("format precedence = %+v, want invalid_email", formatFirst)
+	if formatFirst == nil || formatFirst.Envelope.Error.Details["email"] != messageEmailInvalid {
+		t.Fatalf("format precedence = %+v, want invalid email", formatFirst)
 	}
 }
 
@@ -279,7 +269,7 @@ func TestValidateDoesNotEchoInputValues(t *testing.T) {
 	if err == nil {
 		t.Fatal("Validate() = nil, want validation error")
 	}
-	encoded, marshalErr := json.Marshal(err.Details)
+	encoded, marshalErr := json.Marshal(err.Envelope)
 	if marshalErr != nil {
 		t.Fatalf("marshal details: %v", marshalErr)
 	}
@@ -299,7 +289,7 @@ func TestValidateIntegratesWithWriteError(t *testing.T) {
 			titleRule("   "),
 			contentRule("  my-secret-body  "),
 		})
-		WriteError(w, r, apiErr)
+		apierror.WriteError(w, r, apiErr)
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/notes", nil)
@@ -318,34 +308,26 @@ func TestValidateIntegratesWithWriteError(t *testing.T) {
 	}
 
 	decoded := decodeEnvelope(t, rec.Body.Bytes())
-	if decoded.Error["code"] != CodeValidationError {
-		t.Fatalf("error.code = %v, want %q", decoded.Error["code"], CodeValidationError)
+	if decoded.Error["code"] != apierror.CodeValidationError {
+		t.Fatalf("error.code = %v, want %q", decoded.Error["code"], apierror.CodeValidationError)
 	}
-	if decoded.Error["message"] != MessageValidationError {
-		t.Fatalf("error.message = %v, want %q", decoded.Error["message"], MessageValidationError)
+	if decoded.Error["message"] != apierror.MessageValidationError {
+		t.Fatalf("error.message = %v, want %q", decoded.Error["message"], apierror.MessageValidationError)
 	}
 	if decoded.Error["requestId"] != fixedTestRequestID {
 		t.Fatalf("error.requestId = %v, want %q", decoded.Error["requestId"], fixedTestRequestID)
 	}
-	list, ok := decoded.Error["details"].([]any)
-	if !ok || len(list) != 3 {
+	details, ok := decoded.Error["details"].(map[string]any)
+	if !ok || len(details) != 3 {
 		t.Fatalf("details = %#v, want 3 entries", decoded.Error["details"])
 	}
-	want := []struct {
-		field string
-		code  string
-	}{
-		{"email", DetailCodeInvalidEmail},
-		{"password", DetailCodeMinLength},
-		{"title", DetailCodeRequired},
-	}
-	for i, w := range want {
-		entry, ok := list[i].(map[string]any)
-		if !ok {
-			t.Fatalf("details[%d] = %#v, want object", i, list[i])
-		}
-		if entry["field"] != w.field || entry["code"] != w.code {
-			t.Fatalf("details[%d] = %#v, want field=%q code=%q", i, entry, w.field, w.code)
+	for field, want := range map[string]string{
+		"email":    messageEmailInvalid,
+		"password": messageFieldTooShort,
+		"title":    messageFieldRequired,
+	} {
+		if got := details[field]; got != want {
+			t.Fatalf("details[%q] = %#v, want %q", field, got, want)
 		}
 	}
 	body := rec.Body.String()

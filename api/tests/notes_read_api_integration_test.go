@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/app"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/auth/session"
@@ -118,8 +119,8 @@ func assertNotesReadNotFound(t *testing.T, rec *httptest.ResponseRecorder, forbi
 	if len(errorObject) != 3 {
 		t.Fatalf("404 error keys = %v, want only code, message, requestId", errorObject)
 	}
-	if errorObject["code"] != notes.CodeNotFound || errorObject["message"] != notes.MessageNotFound {
-		t.Fatalf("404 error = %#v, want %s/%s", errorObject, notes.CodeNotFound, notes.MessageNotFound)
+	if errorObject["code"] != apierror.CodeNotFound || errorObject["message"] != apierror.MessageNotFound {
+		t.Fatalf("404 error = %#v, want %s/%s", errorObject, apierror.CodeNotFound, apierror.MessageNotFound)
 	}
 	if errorObject["requestId"] != headerID {
 		t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
@@ -296,8 +297,8 @@ func TestNotesReadAPIListDetailAndIsolationIntegration(t *testing.T) {
 		t.Fatalf("detail timestamps = (%v, %v), want (%v, %v)", createdAt, updatedAt, ownerNote1.CreatedAt, t1)
 	}
 
-	// Another user's note, a missing note, and malformed ids all produce the
-	// same opaque 404 body (ignoring requestId).
+	// Another user's note and a missing note produce the same opaque 404 body
+	// (ignoring requestId).
 	foreignRec := performNotesReadRequest(router, fmt.Sprintf("/api/v1/notes/%d", ownerNote1.ID), otherToken, true)
 	if otherToken == ownerToken {
 		t.Fatal("test tokens unexpectedly identical")
@@ -305,7 +306,11 @@ func TestNotesReadAPIListDetailAndIsolationIntegration(t *testing.T) {
 	foreignNormalized := assertNotesReadNotFound(t, foreignRec, ownerNote1.Title, ownerNote1.Content, "owner content")
 	missingRec := performNotesReadRequest(router, "/api/v1/notes/999999999", ownerToken, true)
 	missingNormalized := assertNotesReadNotFound(t, missingRec)
+	if foreignNormalized != missingNormalized {
+		t.Fatalf("foreign 404 %s differs from missing 404 %s", foreignNormalized, missingNormalized)
+	}
 
+	// Malformed ids are validation errors with details.id, not 404.
 	invalidIDs := []string{
 		"not-a-number",
 		"12abc",
@@ -314,14 +319,25 @@ func TestNotesReadAPIListDetailAndIsolationIntegration(t *testing.T) {
 		"999999999999999999999999999999",
 	}
 	for _, invalidID := range invalidIDs {
-		rec := performNotesReadRequest(router, "/api/v1/notes/"+invalidID, ownerToken, true)
-		normalized := assertNotesReadNotFound(t, rec, ownerNote1.Title, ownerNote1.Content, "owner content")
-		if normalized != missingNormalized || normalized != foreignNormalized {
-			t.Fatalf("404 for id %q differs: got %s, missing %s, foreign %s", invalidID, normalized, missingNormalized, foreignNormalized)
-		}
-	}
-	if foreignNormalized != missingNormalized {
-		t.Fatalf("foreign 404 %s differs from missing 404 %s", foreignNormalized, missingNormalized)
+		t.Run("invalid id "+invalidID, func(t *testing.T) {
+			rec := performNotesReadRequest(router, "/api/v1/notes/"+invalidID, ownerToken, true)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+			}
+			envelope := decodeRegisterJSON(t, rec.Body.Bytes())
+			errorObject, ok := envelope["error"].(map[string]any)
+			if !ok || errorObject["code"] != apierror.CodeValidationError || errorObject["message"] != apierror.MessageValidationError {
+				t.Fatalf("400 error = %#v", envelope["error"])
+			}
+			details, ok := errorObject["details"].(map[string]any)
+			if !ok {
+				t.Fatalf("details = %#v, want object", errorObject["details"])
+			}
+			if message, _ := details["id"].(string); strings.TrimSpace(message) == "" {
+				t.Fatalf("details = %#v, want non-empty id message", details)
+			}
+			assertNoInternalLeak(t, rec.Body.String(), ownerNote1.Title, ownerNote1.Content, "owner content")
+		})
 	}
 
 	// The owner's note remains readable after failed foreign access and the
@@ -393,7 +409,7 @@ func TestNotesReadAPIUnauthorizedFailClosedIntegration(t *testing.T) {
 				if !ok || len(errorObject) != 3 {
 					t.Fatalf("401 error = %#v, want code, message, requestId", envelope["error"])
 				}
-				if errorObject["code"] != httpapi.CodeUnauthorized || errorObject["message"] != httpapi.MessageUnauthorized {
+				if errorObject["code"] != apierror.CodeUnauthenticated || errorObject["message"] != apierror.MessageUnauthenticated {
 					t.Fatalf("401 error = %#v", errorObject)
 				}
 				if errorObject["requestId"] != headerID {

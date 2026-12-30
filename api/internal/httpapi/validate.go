@@ -3,14 +3,16 @@ package httpapi
 import (
 	"strings"
 	"unicode/utf8"
+
+	"peo.local/app/internal/apierror"
 )
 
-// Stable validation detail codes from the API contract.
+// Safe validation detail messages used by the generic field rule helper.
 const (
-	DetailCodeRequired     = "required"
-	DetailCodeInvalidEmail = "invalid_email"
-	DetailCodeMinLength    = "min_length"
-	DetailCodeMaxLength    = "max_length"
+	messageFieldRequired = "Kolom wajib diisi."
+	messageEmailInvalid  = "Email tidak valid."
+	messageFieldTooShort = "Nilai terlalu pendek."
+	messageFieldTooLong  = "Nilai terlalu panjang."
 )
 
 // Supported FieldRule format names.
@@ -21,7 +23,7 @@ const (
 // FieldRule describes a single input field validation rule.
 //
 // Checks run in a deterministic order per rule: required, format, min runes,
-// max runes. At most one ErrorDetail is emitted per rule.
+// max runes. At most one safe message per field is emitted.
 type FieldRule struct {
 	Field    string
 	Value    string
@@ -33,11 +35,15 @@ type FieldRule struct {
 }
 
 // Validate evaluates rules in order and returns nil when every rule passes. On
-// failure it returns a 400 VALIDATION_ERROR with one detail per invalid field
-// in rule order. Input values are never included in details.
-func Validate(rules []FieldRule) *APIError {
-	var details []ErrorDetail
+// failure it returns a 400 VALIDATION_ERROR whose details map contains one safe
+// message per invalid field in rule order. Input values are never included in
+// details.
+func Validate(rules []FieldRule) *apierror.APIError {
+	details := make(map[string]string)
 	for _, rule := range rules {
+		if _, already := details[rule.Field]; already {
+			continue
+		}
 		value := rule.Value
 		if rule.Trim {
 			value = strings.TrimSpace(value)
@@ -45,11 +51,7 @@ func Validate(rules []FieldRule) *APIError {
 
 		// Required check first.
 		if rule.Required && value == "" {
-			details = append(details, ErrorDetail{
-				Field:   rule.Field,
-				Code:    DetailCodeRequired,
-				Message: "This field is required.",
-			})
+			details[rule.Field] = messageFieldRequired
 			continue
 		}
 
@@ -60,32 +62,20 @@ func Validate(rules []FieldRule) *APIError {
 
 		// Format check second.
 		if rule.Format == FormatEmail && !isValidEmail(value) {
-			details = append(details, ErrorDetail{
-				Field:   rule.Field,
-				Code:    DetailCodeInvalidEmail,
-				Message: "Email is invalid.",
-			})
+			details[rule.Field] = messageEmailInvalid
 			continue
 		}
 
 		// Min length check third.
 		runeCount := utf8.RuneCountInString(value)
 		if rule.MinRunes > 0 && runeCount < rule.MinRunes {
-			details = append(details, ErrorDetail{
-				Field:   rule.Field,
-				Code:    DetailCodeMinLength,
-				Message: "This field is too short.",
-			})
+			details[rule.Field] = messageFieldTooShort
 			continue
 		}
 
 		// Max length check last.
 		if rule.MaxRunes > 0 && runeCount > rule.MaxRunes {
-			details = append(details, ErrorDetail{
-				Field:   rule.Field,
-				Code:    DetailCodeMaxLength,
-				Message: "This field is too long.",
-			})
+			details[rule.Field] = messageFieldTooLong
 			continue
 		}
 	}
@@ -93,7 +83,7 @@ func Validate(rules []FieldRule) *APIError {
 	if len(details) == 0 {
 		return nil
 	}
-	return Validation(details)
+	return apierror.ValidationError(details)
 }
 
 const (

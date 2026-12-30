@@ -8,15 +8,18 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/httpapi"
 )
 
-// Note read API error contract. Missing notes, notes owned by another user,
-// and invalid note identifiers all produce this identical opaque response.
+// FieldID is the validation detail key used for invalid note identifiers.
+const FieldID = "id"
+
+// Compatibility aliases for the canonical note not-found error contract.
 const (
-	CodeNotFound    = "NOT_FOUND"
-	MessageNotFound = "Note not found"
+	CodeNotFound    = apierror.CodeNotFound
+	MessageNotFound = apierror.MessageNotFound
 )
 
 // noteResponse is the public JSON projection of a note. Identifiers use the
@@ -57,17 +60,17 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 	userID, ok := sessionUserID(r)
 	if !ok {
-		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		apierror.WriteError(w, r, apierror.UnauthenticatedError())
 		return
 	}
 	if h == nil || h.store == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("notes handler store is not configured")))
 		return
 	}
 
 	query, validationErr := normalizeSearchQuery(r.URL.Query().Get(FieldQuery))
 	if validationErr != nil {
-		httpapi.WriteError(w, r, validationErr)
+		apierror.WriteError(w, r, validationErr)
 		return
 	}
 
@@ -78,13 +81,13 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	} else {
 		searcher, ok := h.store.(SearchStore)
 		if !ok {
-			httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store does not support search")))
+			apierror.WriteError(w, r, apierror.InternalError(errors.New("notes handler store does not support search")))
 			return
 		}
 		records, err = searcher.Search(r.Context(), userID, SearchPattern(query))
 	}
 	if err != nil {
-		httpapi.WriteError(w, r, httpapi.Internal(err))
+		apierror.WriteError(w, r, apierror.InternalError(err))
 		return
 	}
 
@@ -97,34 +100,35 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 // Get handles GET /api/v1/notes/{id}. Identity comes exclusively from the
 // session principal, and the note is fetched by both id and session user id.
-// A missing note, another user's note, and an invalid id all map to the same
-// opaque 404 NOT_FOUND response.
+// A malformed id produces 400 VALIDATION_ERROR with details.id; a valid id
+// that is missing or owned by another user produces the identical opaque 404
+// NOT_FOUND response.
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	userID, ok := sessionUserID(r)
 	if !ok {
-		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		apierror.WriteError(w, r, apierror.UnauthenticatedError())
 		return
 	}
 
 	noteID, ok := parseNoteID(chi.URLParam(r, "id"))
 	if !ok {
-		httpapi.WriteError(w, r, noteNotFoundError())
+		apierror.WriteError(w, r, invalidNoteIDError())
 		return
 	}
 	if h == nil || h.store == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("notes handler store is not configured")))
 		return
 	}
 
 	record, err := h.store.Get(r.Context(), userID, noteID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			httpapi.WriteError(w, r, noteNotFoundError())
+			apierror.WriteError(w, r, apierror.NotFoundError())
 			return
 		}
-		httpapi.WriteError(w, r, httpapi.Internal(err))
+		apierror.WriteError(w, r, apierror.InternalError(err))
 		return
 	}
 	httpapi.WriteSuccess(w, r, http.StatusOK, toNoteResponse(record))
@@ -138,99 +142,99 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	userID, ok := sessionUserID(r)
 	if !ok {
-		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		apierror.WriteError(w, r, apierror.UnauthenticatedError())
 		return
 	}
 
 	input, decodeErr := decodeNoteRequest(r)
 	if decodeErr != nil {
-		httpapi.WriteError(w, r, decodeErr)
+		apierror.WriteError(w, r, decodeErr)
 		return
 	}
 	if h == nil || h.store == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("notes handler store is not configured")))
 		return
 	}
 
 	record, err := h.store.Create(r.Context(), userID, input.Title, input.Content)
 	if err != nil {
-		httpapi.WriteError(w, r, httpapi.Internal(err))
+		apierror.WriteError(w, r, apierror.InternalError(err))
 		return
 	}
 	httpapi.WriteSuccess(w, r, http.StatusCreated, toNoteResponse(record))
 }
 
-// Update handles PUT and PATCH /api/v1/notes/{id}. The payload is validated
-// before any lookup or mutation, the owner comes exclusively from the session,
-// and a missing note, another user's note, or an invalid id all map to the
+// Update handles PUT and PATCH /api/v1/notes/{id}. The id format and payload
+// are validated before any lookup or mutation, the owner comes exclusively
+// from the session, and a missing note or another user's note both map to the
 // same opaque 404 NOT_FOUND response.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	userID, ok := sessionUserID(r)
 	if !ok {
-		httpapi.WriteError(w, r, httpapi.Unauthenticated())
-		return
-	}
-
-	input, decodeErr := decodeNoteRequest(r)
-	if decodeErr != nil {
-		httpapi.WriteError(w, r, decodeErr)
+		apierror.WriteError(w, r, apierror.UnauthenticatedError())
 		return
 	}
 
 	noteID, ok := parseNoteID(chi.URLParam(r, "id"))
 	if !ok {
-		httpapi.WriteError(w, r, noteNotFoundError())
+		apierror.WriteError(w, r, invalidNoteIDError())
+		return
+	}
+
+	input, decodeErr := decodeNoteRequest(r)
+	if decodeErr != nil {
+		apierror.WriteError(w, r, decodeErr)
 		return
 	}
 	if h == nil || h.store == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("notes handler store is not configured")))
 		return
 	}
 
 	record, err := h.store.Update(r.Context(), userID, noteID, input.Title, input.Content)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			httpapi.WriteError(w, r, noteNotFoundError())
+			apierror.WriteError(w, r, apierror.NotFoundError())
 			return
 		}
-		httpapi.WriteError(w, r, httpapi.Internal(err))
+		apierror.WriteError(w, r, apierror.InternalError(err))
 		return
 	}
 	httpapi.WriteSuccess(w, r, http.StatusOK, toNoteResponse(record))
 }
 
 // Delete handles DELETE /api/v1/notes/{id}. Ownership is enforced by the
-// session-scoped delete, and a missing note, another user's note, or an
-// invalid id all map to the same opaque 404 NOT_FOUND response. Success
-// returns the deleted note id only.
+// session-scoped delete. A malformed id produces 400 VALIDATION_ERROR with
+// details.id; a missing note or another user's note both map to the identical
+// opaque 404 NOT_FOUND response. Success returns the deleted note id only.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	userID, ok := sessionUserID(r)
 	if !ok {
-		httpapi.WriteError(w, r, httpapi.Unauthenticated())
+		apierror.WriteError(w, r, apierror.UnauthenticatedError())
 		return
 	}
 
 	noteID, ok := parseNoteID(chi.URLParam(r, "id"))
 	if !ok {
-		httpapi.WriteError(w, r, noteNotFoundError())
+		apierror.WriteError(w, r, invalidNoteIDError())
 		return
 	}
 	if h == nil || h.store == nil {
-		httpapi.WriteError(w, r, httpapi.Internal(errors.New("notes handler store is not configured")))
+		apierror.WriteError(w, r, apierror.InternalError(errors.New("notes handler store is not configured")))
 		return
 	}
 
 	deletedID, err := h.store.Delete(r.Context(), userID, noteID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			httpapi.WriteError(w, r, noteNotFoundError())
+			apierror.WriteError(w, r, apierror.NotFoundError())
 			return
 		}
-		httpapi.WriteError(w, r, httpapi.Internal(err))
+		apierror.WriteError(w, r, apierror.InternalError(err))
 		return
 	}
 	httpapi.WriteSuccess(w, r, http.StatusOK, deleteResponse{ID: strconv.FormatInt(deletedID, 10)})
@@ -250,12 +254,10 @@ func sessionUserID(r *http.Request) (int64, bool) {
 	return principal.UserID, true
 }
 
-func noteNotFoundError() *httpapi.APIError {
-	return &httpapi.APIError{
-		Status:  http.StatusNotFound,
-		Code:    CodeNotFound,
-		Message: MessageNotFound,
-	}
+func invalidNoteIDError() *apierror.APIError {
+	return apierror.ValidationError(map[string]string{
+		FieldID: "ID catatan tidak valid.",
+	})
 }
 
 func parseNoteID(raw string) (int64, bool) {

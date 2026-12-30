@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/httpapi"
-	"peo.local/app/internal/notes"
 )
 
 // notesContractNotFoundSnapshot is the comparable view of a 404 response after
@@ -172,11 +172,11 @@ func notesContractAssertNotFound(t *testing.T, resp *integrationResponse, forbid
 	if len(errorObject) != 3 {
 		t.Fatalf("404 error keys = %#v, want only code, message, requestId", errorObject)
 	}
-	if errorObject["code"] != notes.CodeNotFound {
-		t.Fatalf("404 error.code = %v, want %q", errorObject["code"], notes.CodeNotFound)
+	if errorObject["code"] != apierror.CodeNotFound {
+		t.Fatalf("404 error.code = %v, want %q", errorObject["code"], apierror.CodeNotFound)
 	}
-	if errorObject["message"] != notes.MessageNotFound {
-		t.Fatalf("404 error.message = %v, want %q", errorObject["message"], notes.MessageNotFound)
+	if errorObject["message"] != apierror.MessageNotFound {
+		t.Fatalf("404 error.message = %v, want %q", errorObject["message"], apierror.MessageNotFound)
 	}
 	if errorObject["requestId"] != requestID {
 		t.Fatalf("404 error.requestId = %v, want header requestId %q", errorObject["requestId"], requestID)
@@ -186,8 +186,8 @@ func notesContractAssertNotFound(t *testing.T, resp *integrationResponse, forbid
 		StatusCode:     resp.StatusCode,
 		ContentType:    resp.Header.Get("Content-Type"),
 		CacheControl:   resp.Header.Get("Cache-Control"),
-		Code:           notes.CodeNotFound,
-		Message:        notes.MessageNotFound,
+		Code:           apierror.CodeNotFound,
+		Message:        apierror.MessageNotFound,
 		NormalizedBody: normalizedBody,
 	}
 }
@@ -630,8 +630,8 @@ func TestNotesContractUniformNotFoundHarnessIntegration(t *testing.T) {
 			snapshot := notesContractAssertNotFound(t, resp, forbidden...)
 			if snapshot.StatusCode != http.StatusNotFound ||
 				snapshot.ContentType != "application/json" ||
-				snapshot.Code != notes.CodeNotFound ||
-				snapshot.Message != notes.MessageNotFound {
+				snapshot.Code != apierror.CodeNotFound ||
+				snapshot.Message != apierror.MessageNotFound {
 				t.Fatalf("%s %s 404 contract fields = %+v", methodCase.name, requestCase.label, snapshot)
 			}
 			compare(methodCase.name+" "+requestCase.label, snapshot)

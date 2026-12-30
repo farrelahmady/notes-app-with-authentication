@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/auth/session"
 	"peo.local/app/internal/httpapi"
@@ -40,7 +41,7 @@ func newProtectedSessionTestRouter(repo auth.ActiveSessionRepository, state *ses
 			state.principal = principal
 			state.hasPrincipal = ok
 			if !ok {
-				httpapi.WriteError(w, req, httpapi.Internal(errors.New("principal missing from context")))
+				apierror.WriteError(w, req, apierror.InternalError(errors.New("principal missing from context")))
 				return
 			}
 			httpapi.WriteSuccess(w, req, http.StatusOK, map[string]any{
@@ -121,8 +122,8 @@ func assertSessionMiddlewareUnauthorized(t *testing.T, rec *httptest.ResponseRec
 	if errorObject["code"] != "UNAUTHENTICATED" {
 		t.Fatalf("error.code = %v, want UNAUTHENTICATED", errorObject["code"])
 	}
-	if errorObject["message"] != "Authentication required" {
-		t.Fatalf("error.message = %v, want Authentication required", errorObject["message"])
+	if errorObject["message"] != apierror.MessageUnauthenticated {
+		t.Fatalf("error.message = %v, want %q", errorObject["message"], apierror.MessageUnauthenticated)
 	}
 	if errorObject["requestId"] != headerID {
 		t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
@@ -355,7 +356,7 @@ func TestRequireSessionDatabaseFailureReturns500Integration(t *testing.T) {
 	if !ok {
 		t.Fatalf("500 missing error object: %s", rec.Body.String())
 	}
-	if errorObject["code"] != httpapi.CodeInternalError || errorObject["message"] != httpapi.MessageInternalError {
+	if errorObject["code"] != apierror.CodeInternalError || errorObject["message"] != apierror.MessageInternalError {
 		t.Fatalf("500 error = %#v, want INTERNAL_ERROR generic message", errorObject)
 	}
 	if errorObject["requestId"] != headerID {

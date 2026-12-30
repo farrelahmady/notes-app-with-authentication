@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/auth/session"
 	"peo.local/app/internal/httpapi"
@@ -108,22 +109,15 @@ func notesSearchContractAssertErrorEnvelope(
 		if !hasDetails {
 			t.Fatalf("400 error must include details: %s", body)
 		}
-		details, ok := rawDetails.([]any)
+		details, ok := rawDetails.(map[string]any)
 		if !ok || len(details) == 0 {
-			t.Fatalf("400 details = %#v, want non-empty array", rawDetails)
+			t.Fatalf("400 details = %#v, want non-empty object", rawDetails)
 		}
-		for _, rawDetail := range details {
-			detail, ok := rawDetail.(map[string]any)
-			if !ok {
-				t.Fatalf("400 detail = %#v, want object", rawDetail)
+		for field, rawMessage := range details {
+			message, ok := rawMessage.(string)
+			if !ok || strings.TrimSpace(field) == "" || strings.TrimSpace(message) == "" {
+				t.Fatalf("400 detail = (%q, %#v), want non-empty field and string message", field, rawMessage)
 			}
-			for _, field := range []string{"field", "code", "message"} {
-				value, ok := detail[field].(string)
-				if !ok || strings.TrimSpace(value) == "" {
-					t.Fatalf("400 detail.%s = %#v, want non-empty string; detail=%#v", field, detail[field], detail)
-				}
-			}
-			field, _ := detail["field"].(string)
 			detailFields = append(detailFields, field)
 		}
 	} else if hasDetails {
@@ -154,11 +148,11 @@ func notesSearchContractAssertValidationError(
 ) notesSearchContractError {
 	t.Helper()
 	info := notesSearchContractAssertErrorEnvelope(t, resp, http.StatusBadRequest, forbidden...)
-	if info.code != httpapi.CodeValidationError {
-		t.Fatalf("400 error.code = %q, want %q", info.code, httpapi.CodeValidationError)
+	if info.code != apierror.CodeValidationError {
+		t.Fatalf("400 error.code = %q, want %q", info.code, apierror.CodeValidationError)
 	}
-	if info.message != httpapi.MessageValidationError {
-		t.Fatalf("400 error.message = %q, want %q", info.message, httpapi.MessageValidationError)
+	if info.message != apierror.MessageValidationError {
+		t.Fatalf("400 error.message = %q, want %q", info.message, apierror.MessageValidationError)
 	}
 	if wantField != "" {
 		found := false
@@ -178,11 +172,11 @@ func notesSearchContractAssertValidationError(
 func notesSearchContractAssertUnauthorized(t *testing.T, resp *integrationResponse, forbidden ...string) notesSearchContractError {
 	t.Helper()
 	info := notesSearchContractAssertErrorEnvelope(t, resp, http.StatusUnauthorized, forbidden...)
-	if info.code != httpapi.CodeUnauthorized {
-		t.Fatalf("401 error.code = %q, want %q", info.code, httpapi.CodeUnauthorized)
+	if info.code != apierror.CodeUnauthenticated {
+		t.Fatalf("401 error.code = %q, want %q", info.code, apierror.CodeUnauthenticated)
 	}
-	if info.message != httpapi.MessageUnauthorized {
-		t.Fatalf("401 error.message = %q, want %q", info.message, httpapi.MessageUnauthorized)
+	if info.message != apierror.MessageUnauthenticated {
+		t.Fatalf("401 error.message = %q, want %q", info.message, apierror.MessageUnauthenticated)
 	}
 	return info
 }
@@ -190,11 +184,11 @@ func notesSearchContractAssertUnauthorized(t *testing.T, resp *integrationRespon
 func notesSearchContractAssertNotFound(t *testing.T, resp *integrationResponse, forbidden ...string) notesSearchContractError {
 	t.Helper()
 	info := notesSearchContractAssertErrorEnvelope(t, resp, http.StatusNotFound, forbidden...)
-	if info.code != notes.CodeNotFound {
-		t.Fatalf("404 error.code = %q, want %q", info.code, notes.CodeNotFound)
+	if info.code != apierror.CodeNotFound {
+		t.Fatalf("404 error.code = %q, want %q", info.code, apierror.CodeNotFound)
 	}
-	if info.message != notes.MessageNotFound {
-		t.Fatalf("404 error.message = %q, want %q", info.message, notes.MessageNotFound)
+	if info.message != apierror.MessageNotFound {
+		t.Fatalf("404 error.message = %q, want %q", info.message, apierror.MessageNotFound)
 	}
 	return info
 }
@@ -650,7 +644,7 @@ func TestNotesValidationContract400HarnessIntegration(t *testing.T) {
 		forbidden []string
 	}{
 		{name: "malformed json", body: `{"title":"RAHASIA","content":`, wantField: notes.FieldBody, forbidden: []string{"RAHASIA"}},
-		{name: "empty body", body: ``, wantField: notes.FieldBody},
+		{name: "empty body", body: ``, wantField: apierror.FieldContentType},
 		{name: "trailing data", body: `{"title":"RAHASIA","content":"x"} {"extra":1}`, wantField: notes.FieldBody, forbidden: []string{"RAHASIA"}},
 		{name: "array body", body: `[{"title":"RAHASIA","content":"x"}]`, wantField: notes.FieldBody, forbidden: []string{"RAHASIA"}},
 		{name: "null body", body: `null`, wantField: notes.FieldBody},
@@ -693,10 +687,11 @@ func TestNotesValidationContract400HarnessIntegration(t *testing.T) {
 		})
 	}
 
-	// Invalid update payloads are still validated before any path id lookup.
-	t.Run("update invalid payload with invalid id", func(t *testing.T) {
+	// The path id format is validated first, so an invalid id returns 400 with
+	// details.id even when the payload is also invalid.
+	t.Run("update invalid id with invalid payload", func(t *testing.T) {
 		resp := h.UserA.Client.Do(t, http.MethodPut, "/api/v1/notes/not-an-id", `{"title":" ","content":"RAHASIA"}`)
-		notesSearchContractAssertValidationError(t, resp, notes.FieldTitle, append(baselineForbidden, "RAHASIA")...)
+		notesSearchContractAssertValidationError(t, resp, notes.FieldID, append(baselineForbidden, "RAHASIA")...)
 		notesContractAssertStoredUnchanged(t, h, noteABefore)
 		notesContractAssertStoredUnchanged(t, h, noteBBefore)
 	})
@@ -772,6 +767,9 @@ func TestNotesErrorEnvelopeConsistencyHarnessIntegration(t *testing.T) {
 		{name: "update empty title", client: h.UserA.Client, method: http.MethodPut, target: noteATarget, body: `{"title":" ","content":"x"}`, wantField: notes.FieldTitle},
 		{name: "update wrong content type", client: h.UserA.Client, method: http.MethodPut, target: noteATarget, body: `{"title":"x","content":7}`, wantField: notes.FieldContent},
 		{name: "search q too long", client: h.UserA.Client, method: http.MethodGet, target: "/api/v1/notes?" + url.Values{"q": {strings.Repeat("q", 101)}}.Encode(), wantField: notes.FieldQuery},
+		{name: "invalid id get", client: h.UserA.Client, method: http.MethodGet, target: "/api/v1/notes/not-an-id", wantField: notes.FieldID},
+		{name: "invalid id put", client: h.UserA.Client, method: http.MethodPut, target: "/api/v1/notes/not-an-id", body: `{"title":"x","content":"y"}`, wantField: notes.FieldID},
+		{name: "invalid id delete", client: h.UserA.Client, method: http.MethodDelete, target: "/api/v1/notes/not-an-id", wantField: notes.FieldID},
 	}
 	var validationNormalized string
 	for _, tc := range validationCases {
@@ -843,9 +841,6 @@ func TestNotesErrorEnvelopeConsistencyHarnessIntegration(t *testing.T) {
 		{name: "foreign get", client: h.UserB.Client, method: http.MethodGet, target: noteATarget},
 		{name: "foreign put", client: h.UserB.Client, method: http.MethodPut, target: noteATarget, body: `{"title":"` + attackTitle + `","content":"` + attackContent + `"}`},
 		{name: "foreign delete", client: h.UserB.Client, method: http.MethodDelete, target: noteATarget},
-		{name: "invalid id get", client: h.UserA.Client, method: http.MethodGet, target: "/api/v1/notes/not-an-id"},
-		{name: "invalid id put", client: h.UserA.Client, method: http.MethodPut, target: "/api/v1/notes/not-an-id", body: `{"title":"x","content":"y"}`},
-		{name: "invalid id delete", client: h.UserA.Client, method: http.MethodDelete, target: "/api/v1/notes/not-an-id"},
 		{name: "missing get as B", client: h.UserB.Client, method: http.MethodGet, target: missingTarget},
 	}
 	var notFoundNormalized string

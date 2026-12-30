@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"peo.local/app/internal/apierror"
 )
 
 const fixedTestRequestID = "0123456789abcdef0123456789abcdef"
@@ -29,15 +31,14 @@ func decodeEnvelope(t *testing.T, body []byte) decodedEnvelope {
 }
 
 func TestWriteErrorContract(t *testing.T) {
-	details := []ErrorDetail{{
-		Field:   "email",
-		Code:    "invalid_email",
-		Message: "Email is invalid.",
-	}}
+	details := map[string]string{
+		"email": "Email tidak valid.",
+		"body":  "Body permintaan wajib diisi.",
+	}
 
 	cases := []struct {
 		name       string
-		apiErr     *APIError
+		apiErr     *apierror.APIError
 		status     int
 		code       string
 		message    string
@@ -45,53 +46,53 @@ func TestWriteErrorContract(t *testing.T) {
 	}{
 		{
 			name:       "validation",
-			apiErr:     Validation(details),
+			apiErr:     apierror.ValidationError(details),
 			status:     http.StatusBadRequest,
-			code:       "VALIDATION_ERROR",
-			message:    "Validation failed.",
+			code:       apierror.CodeValidationError,
+			message:    apierror.MessageValidationError,
 			hasDetails: true,
 		},
 		{
 			name:    "invalid credentials",
-			apiErr:  InvalidCredentials(),
+			apiErr:  apierror.InvalidCredentialsError(),
 			status:  http.StatusUnauthorized,
-			code:    "INVALID_CREDENTIALS",
-			message: "Invalid email or password.",
+			code:    apierror.CodeInvalidCredentials,
+			message: apierror.MessageInvalidCredentials,
 		},
 		{
 			name:    "unauthenticated",
-			apiErr:  Unauthenticated(),
+			apiErr:  apierror.UnauthenticatedError(),
 			status:  http.StatusUnauthorized,
-			code:    "UNAUTHENTICATED",
-			message: "Authentication required",
+			code:    apierror.CodeUnauthenticated,
+			message: apierror.MessageUnauthenticated,
 		},
 		{
 			name:    "not found",
-			apiErr:  NotFound(),
+			apiErr:  apierror.NotFoundError(),
 			status:  http.StatusNotFound,
-			code:    "NOT_FOUND",
-			message: "Resource not found.",
+			code:    apierror.CodeNotFound,
+			message: apierror.MessageNotFound,
 		},
 		{
 			name:    "email conflict",
-			apiErr:  EmailConflict(),
+			apiErr:  apierror.EmailAlreadyExistsError(),
 			status:  http.StatusConflict,
-			code:    "EMAIL_ALREADY_EXISTS",
-			message: "Email is already registered.",
+			code:    apierror.CodeEmailAlreadyExists,
+			message: apierror.MessageEmailAlreadyExists,
 		},
 		{
 			name:    "internal",
-			apiErr:  Internal(errors.New("database password leaked")),
+			apiErr:  apierror.InternalError(errors.New("database password leaked")),
 			status:  http.StatusInternalServerError,
-			code:    "INTERNAL_ERROR",
-			message: "Internal server error.",
+			code:    apierror.CodeInternalError,
+			message: apierror.MessageInternalError,
 		},
 		{
 			name:    "method not allowed",
-			apiErr:  MethodNotAllowed(),
+			apiErr:  apierror.MethodNotAllowedError(),
 			status:  http.StatusMethodNotAllowed,
-			code:    "method_not_allowed",
-			message: "Method not allowed.",
+			code:    apierror.CodeMethodNotAllowed,
+			message: apierror.MessageMethodNotAllowed,
 		},
 	}
 
@@ -101,7 +102,7 @@ func TestWriteErrorContract(t *testing.T) {
 			req = req.WithContext(WithRequestID(req.Context(), fixedTestRequestID))
 			rec := httptest.NewRecorder()
 
-			WriteError(rec, req, tc.apiErr)
+			apierror.WriteError(rec, req, tc.apiErr)
 
 			if rec.Code != tc.status {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
@@ -123,25 +124,20 @@ func TestWriteErrorContract(t *testing.T) {
 			if got, _ := decoded.Error["requestId"].(string); got != fixedTestRequestID {
 				t.Fatalf("error.requestId = %q, want %q", got, fixedTestRequestID)
 			}
-			if got, _ := decoded.Error["requestId"].(string); strings.TrimSpace(got) == "" {
-				t.Fatal("error.requestId must be non-empty")
-			}
 
 			rawDetails, hasDetails := decoded.Error["details"]
 			if hasDetails != tc.hasDetails {
 				t.Fatalf("details present = %v, want %v; body=%s", hasDetails, tc.hasDetails, rec.Body.String())
 			}
 			if tc.hasDetails {
-				list, ok := rawDetails.([]any)
-				if !ok || len(list) != 1 {
-					t.Fatalf("details = %#v, want one detail", rawDetails)
+				detailMap, ok := rawDetails.(map[string]any)
+				if !ok || len(detailMap) != len(details) {
+					t.Fatalf("details = %#v, want %d entries", rawDetails, len(details))
 				}
-				first, ok := list[0].(map[string]any)
-				if !ok {
-					t.Fatalf("detail entry = %#v, want object", list[0])
-				}
-				if first["field"] != "email" || first["code"] != "invalid_email" || first["message"] != "Email is invalid." {
-					t.Fatalf("unexpected detail: %#v", first)
+				for field, want := range details {
+					if got := detailMap[field]; got != want {
+						t.Fatalf("details[%q] = %#v, want %q", field, got, want)
+					}
 				}
 			}
 
@@ -154,21 +150,16 @@ func TestWriteErrorContract(t *testing.T) {
 	}
 }
 
-func TestValidationAlwaysIncludesDetailsArray(t *testing.T) {
+func TestWriteErrorOmitsDetailsForValidationWithNilMap(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/test", nil)
 	req = req.WithContext(WithRequestID(req.Context(), fixedTestRequestID))
 
-	WriteError(rec, req, Validation(nil))
+	apierror.WriteError(rec, req, apierror.ValidationError(nil))
 
 	decoded := decodeEnvelope(t, rec.Body.Bytes())
-	rawDetails, ok := decoded.Error["details"]
-	if !ok {
-		t.Fatalf("validation response must include details: %s", rec.Body.String())
-	}
-	list, ok := rawDetails.([]any)
-	if !ok || len(list) != 0 {
-		t.Fatalf("details = %#v, want empty array", rawDetails)
+	if _, ok := decoded.Error["details"]; ok {
+		t.Fatalf("empty details should be omitted: %s", rec.Body.String())
 	}
 }
 
@@ -177,7 +168,7 @@ func TestWriteErrorWithoutMiddlewareGeneratesRequestID(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	req.Header.Set(RequestIDHeader, "client-supplied-id")
 
-	WriteError(rec, req, NotFound())
+	apierror.WriteError(rec, req, apierror.NotFoundError())
 
 	headerID := rec.Header().Get(RequestIDHeader)
 	if headerID == "" {
@@ -200,7 +191,7 @@ func TestWriteErrorUnknownErrorIsSanitizedInternal(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	req = req.WithContext(WithRequestID(req.Context(), fixedTestRequestID))
 
-	WriteError(rec, req, errors.New("SQL SELECT password FROM users; stack trace: secret"))
+	apierror.WriteError(rec, req, errors.New("SQL SELECT password FROM users; stack trace: secret"))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
@@ -212,7 +203,7 @@ func TestWriteErrorUnknownErrorIsSanitizedInternal(t *testing.T) {
 		}
 	}
 	decoded := decodeEnvelope(t, rec.Body.Bytes())
-	if decoded.Error["code"] != "INTERNAL_ERROR" || decoded.Error["message"] != "Internal server error." {
+	if decoded.Error["code"] != apierror.CodeInternalError || decoded.Error["message"] != apierror.MessageInternalError {
 		t.Fatalf("unexpected 500 envelope: %#v", decoded.Error)
 	}
 }
@@ -224,10 +215,10 @@ func TestNotFoundIsOpaqueAndIndistinguishable(t *testing.T) {
 	}
 
 	missingRec := httptest.NewRecorder()
-	WriteError(missingRec, newRequest(), NotFound())
+	apierror.WriteError(missingRec, newRequest(), apierror.NotFoundError())
 
 	foreignRec := httptest.NewRecorder()
-	WriteError(foreignRec, newRequest(), NotFound())
+	apierror.WriteError(foreignRec, newRequest(), apierror.NotFoundError())
 
 	if missingRec.Code != http.StatusNotFound || foreignRec.Code != http.StatusNotFound {
 		t.Fatalf("statuses = %d, %d; want 404, 404", missingRec.Code, foreignRec.Code)
@@ -239,7 +230,7 @@ func TestNotFoundIsOpaqueAndIndistinguishable(t *testing.T) {
 		t.Fatalf("404 body leaked resource identifier: %s", missingRec.Body.String())
 	}
 	decoded := decodeEnvelope(t, missingRec.Body.Bytes())
-	if decoded.Error["code"] != "NOT_FOUND" || decoded.Error["message"] != "Resource not found." {
+	if decoded.Error["code"] != apierror.CodeNotFound || decoded.Error["message"] != apierror.MessageNotFound {
 		t.Fatalf("unexpected 404 envelope: %#v", decoded.Error)
 	}
 	if _, hasDetails := decoded.Error["details"]; hasDetails {

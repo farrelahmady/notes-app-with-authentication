@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/app"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/auth/session"
@@ -99,11 +100,11 @@ func assertSessionAuthUnauthorized(t *testing.T, rec *httptest.ResponseRecorder,
 	if len(errorObject) != 3 {
 		t.Fatalf("401 error keys = %v, want only code, message, requestId", errorObject)
 	}
-	if errorObject["code"] != httpapi.CodeUnauthorized {
+	if errorObject["code"] != apierror.CodeUnauthenticated {
 		t.Fatalf("error.code = %v, want UNAUTHENTICATED", errorObject["code"])
 	}
-	if errorObject["message"] != httpapi.MessageUnauthorized {
-		t.Fatalf("error.message = %v, want %q", errorObject["message"], httpapi.MessageUnauthorized)
+	if errorObject["message"] != apierror.MessageUnauthenticated {
+		t.Fatalf("error.message = %v, want %q", errorObject["message"], apierror.MessageUnauthenticated)
 	}
 	if errorObject["requestId"] != headerID {
 		t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
@@ -558,7 +559,7 @@ func TestSessionAndLogoutDatabaseFailuresReturnGeneric500Integration(t *testing.
 		if !ok {
 			t.Fatalf("500 missing error object: %s", rec.Body.String())
 		}
-		if errorObject["code"] != httpapi.CodeInternalError || errorObject["message"] != httpapi.MessageInternalError {
+		if errorObject["code"] != apierror.CodeInternalError || errorObject["message"] != apierror.MessageInternalError {
 			t.Fatalf("500 error = %#v, want INTERNAL_ERROR generic message", errorObject)
 		}
 		if errorObject["requestId"] != headerID {
@@ -592,7 +593,7 @@ func TestSessionAndLogoutDatabaseFailuresReturnGeneric500Integration(t *testing.
 		if !ok {
 			t.Fatalf("500 missing error object: %s", rec.Body.String())
 		}
-		if errorObject["code"] != httpapi.CodeInternalError || errorObject["message"] != httpapi.MessageInternalError {
+		if errorObject["code"] != apierror.CodeInternalError || errorObject["message"] != apierror.MessageInternalError {
 			t.Fatalf("500 error = %#v, want INTERNAL_ERROR generic message", errorObject)
 		}
 		if errorObject["requestId"] != headerID {

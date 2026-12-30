@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"peo.local/app/internal/httpapi"
+	"peo.local/app/internal/apierror"
 )
 
 func decodeBodyRequest(body string) *http.Request {
@@ -27,6 +27,14 @@ func TestDecodeCredentialsRequestAcceptsValidObject(t *testing.T) {
 	}
 }
 
+func TestDecodeCredentialsRequestAcceptsCharsetContentType(t *testing.T) {
+	req := decodeBodyRequest(`{"email":"user@example.com","password":"secret-pw"}`)
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if _, err := DecodeCredentialsRequest(req); err != nil {
+		t.Fatalf("DecodeCredentialsRequest() error = %v, want nil", err)
+	}
+}
+
 func TestDecodeCredentialsRequestAllowsMissingFieldsForValidation(t *testing.T) {
 	got, err := DecodeCredentialsRequest(decodeBodyRequest(`{}`))
 	if err != nil {
@@ -34,6 +42,24 @@ func TestDecodeCredentialsRequestAllowsMissingFieldsForValidation(t *testing.T) 
 	}
 	if got.Email != "" || got.Password != "" {
 		t.Fatalf("decoded empty object = %+v, want zero credentials", got)
+	}
+}
+
+func TestDecodeCredentialsRequestRejectsUnsupportedContentType(t *testing.T) {
+	for _, contentType := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
+		t.Run(contentType, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register",
+				strings.NewReader(`{"email":"user@example.com","password":"secret-pw"}`))
+			if contentType != "" {
+				req.Header.Set("Content-Type", contentType)
+			}
+			_, err := DecodeCredentialsRequest(req)
+			if err == nil {
+				t.Fatal("DecodeCredentialsRequest() = nil, want validation error")
+			}
+			assertDecodeError(t, err, http.StatusBadRequest, apierror.CodeValidationError, apierror.FieldContentType)
+			assertNoEcho(t, err, "secret-pw", "user@example.com")
+		})
 	}
 }
 
@@ -59,7 +85,7 @@ func TestDecodeJSONObjectRejectsMalformedAndNonObjectBodies(t *testing.T) {
 			if err == nil {
 				t.Fatal("DecodeCredentialsRequest() = nil, want validation error")
 			}
-			assertDecodeError(t, err, http.StatusBadRequest, httpapi.CodeValidationError, "body", DetailCodeInvalidJSON)
+			assertDecodeError(t, err, http.StatusBadRequest, apierror.CodeValidationError, "body")
 			assertNoEcho(t, err, "secret-pw", "user@example.com", "trailing")
 		})
 	}
@@ -70,43 +96,36 @@ func TestDecodeJSONObjectRejectsUnknownFieldsAndWrongTypes(t *testing.T) {
 		name      string
 		body      string
 		wantField string
-		wantCode  string
 	}{
 		{
 			name:      "unknown field",
 			body:      `{"email":"user@example.com","password":"secret-pw","role":"admin"}`,
 			wantField: "body",
-			wantCode:  DetailCodeUnknownField,
 		},
 		{
 			name:      "field name wrong case",
 			body:      `{"Email":"user@example.com","password":"secret-pw"}`,
 			wantField: "body",
-			wantCode:  DetailCodeUnknownField,
 		},
 		{
 			name:      "duplicate field",
 			body:      `{"email":"user@example.com","password":"secret-pw","password":"other-pw"}`,
 			wantField: "body",
-			wantCode:  DetailCodeInvalidJSON,
 		},
 		{
 			name:      "email wrong type",
 			body:      `{"email":123,"password":"secret-pw"}`,
 			wantField: FieldEmail,
-			wantCode:  DetailCodeInvalidType,
 		},
 		{
 			name:      "password wrong type",
 			body:      `{"email":"user@example.com","password":["secret-pw"]}`,
 			wantField: FieldPassword,
-			wantCode:  DetailCodeInvalidType,
 		},
 		{
 			name:      "password object type",
 			body:      `{"email":"user@example.com","password":{"value":"secret-pw"}}`,
 			wantField: FieldPassword,
-			wantCode:  DetailCodeInvalidType,
 		},
 	}
 
@@ -116,7 +135,7 @@ func TestDecodeJSONObjectRejectsUnknownFieldsAndWrongTypes(t *testing.T) {
 			if err == nil {
 				t.Fatal("DecodeCredentialsRequest() = nil, want validation error")
 			}
-			assertDecodeError(t, err, http.StatusBadRequest, httpapi.CodeValidationError, tc.wantField, tc.wantCode)
+			assertDecodeError(t, err, http.StatusBadRequest, apierror.CodeValidationError, tc.wantField)
 			assertNoEcho(t, err, "secret-pw", "user@example.com")
 		})
 	}
@@ -133,7 +152,7 @@ func TestDecodeJSONObjectRejectsOversizedBody(t *testing.T) {
 	if err == nil {
 		t.Fatal("DecodeCredentialsRequest() = nil, want validation error")
 	}
-	assertDecodeError(t, err, http.StatusBadRequest, httpapi.CodeValidationError, "body", httpapi.DetailCodeMaxLength)
+	assertDecodeError(t, err, http.StatusBadRequest, apierror.CodeValidationError, "body")
 	assertNoEcho(t, err, secret, "user@example.com")
 }
 
@@ -155,30 +174,30 @@ func TestDecodeJSONObjectAcceptsBodyAtSizeLimit(t *testing.T) {
 	}
 }
 
-func assertDecodeError(t *testing.T, err *httpapi.APIError, status int, code, field, detailCode string) {
+func assertDecodeError(t *testing.T, err *apierror.APIError, status int, code, field string) {
 	t.Helper()
 	if err.Status != status {
 		t.Fatalf("status = %d, want %d", err.Status, status)
 	}
-	if err.Code != code {
-		t.Fatalf("code = %q, want %q", err.Code, code)
+	if err.Envelope.Error.Code != code {
+		t.Fatalf("code = %q, want %q", err.Envelope.Error.Code, code)
 	}
-	if len(err.Details) != 1 {
-		t.Fatalf("details = %#v, want 1 entry", err.Details)
+	if err.Envelope.Error.Message != apierror.MessageValidationError {
+		t.Fatalf("message = %q, want %q", err.Envelope.Error.Message, apierror.MessageValidationError)
 	}
-	if err.Details[0].Field != field || err.Details[0].Code != detailCode {
-		t.Fatalf("detail = %+v, want field=%q code=%q", err.Details[0], field, detailCode)
+	if len(err.Envelope.Error.Details) != 1 {
+		t.Fatalf("details = %#v, want 1 entry", err.Envelope.Error.Details)
 	}
-	if err.Details[0].Message == "" {
-		t.Fatal("detail message must be non-empty")
+	if message := err.Envelope.Error.Details[field]; strings.TrimSpace(message) == "" {
+		t.Fatalf("detail[%q] = %q, want non-empty safe message; details=%#v", field, message, err.Envelope.Error.Details)
 	}
 }
 
-func assertNoEcho(t *testing.T, err *httpapi.APIError, secrets ...string) {
+func assertNoEcho(t *testing.T, err *apierror.APIError, secrets ...string) {
 	t.Helper()
-	encoded, marshalErr := json.Marshal(err)
+	encoded, marshalErr := json.Marshal(err.Envelope)
 	if marshalErr != nil {
-		t.Fatalf("marshal APIError: %v", marshalErr)
+		t.Fatalf("marshal APIError envelope: %v", marshalErr)
 	}
 	serialized := string(encoded)
 	for _, secret := range secrets {

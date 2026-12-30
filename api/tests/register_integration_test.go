@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/app"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/auth/password"
@@ -229,14 +230,13 @@ func TestRegisterPasswordBoundarySevenRejectedEightAcceptedIntegration(t *testin
 
 	sevenEmail := "seven." + randomSuffix(t) + "@example.com"
 	sevenRec := performRegisterRequest(router, marshalRegisterBody(t, sevenEmail, "1234567"))
-	assertRegisterErrorResponse(t, sevenRec, http.StatusBadRequest, httpapi.CodeValidationError)
-	details, ok := decodeRegisterJSON(t, sevenRec.Body.Bytes())["error"].(map[string]any)["details"].([]any)
+	assertRegisterErrorResponse(t, sevenRec, http.StatusBadRequest, apierror.CodeValidationError)
+	details, ok := decodeRegisterJSON(t, sevenRec.Body.Bytes())["error"].(map[string]any)["details"].(map[string]any)
 	if !ok || len(details) != 1 {
 		t.Fatalf("7-char password details = %#v, want one detail", details)
 	}
-	detail, _ := details[0].(map[string]any)
-	if detail["field"] != "password" || detail["code"] != httpapi.DetailCodeMinLength {
-		t.Fatalf("7-char password detail = %#v, want password/min_length", detail)
+	if message, _ := details["password"].(string); strings.TrimSpace(message) == "" {
+		t.Fatalf("7-char password detail = %#v, want non-empty password message", details)
 	}
 	assertNoInternalLeak(t, sevenRec.Body.String(), "1234567", sevenEmail)
 
@@ -305,12 +305,18 @@ func TestRegisterValidationRejectsInvalidBodiesIntegration(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := performRegisterRequest(router, tc.body)
-			assertRegisterErrorResponse(t, rec, http.StatusBadRequest, httpapi.CodeValidationError)
+			assertRegisterErrorResponse(t, rec, http.StatusBadRequest, apierror.CodeValidationError)
 			envelope := decodeRegisterJSON(t, rec.Body.Bytes())
 			errorObject := envelope["error"].(map[string]any)
-			details, ok := errorObject["details"].([]any)
+			details, ok := errorObject["details"].(map[string]any)
 			if !ok || len(details) == 0 {
-				t.Fatalf("validation details = %#v, want non-empty array", errorObject["details"])
+				t.Fatalf("validation details = %#v, want non-empty object", errorObject["details"])
+			}
+			for field, rawMessage := range details {
+				message, _ := rawMessage.(string)
+				if strings.TrimSpace(field) == "" || strings.TrimSpace(message) == "" {
+					t.Fatalf("validation detail = (%q, %#v), want non-empty field and message", field, rawMessage)
+				}
 			}
 			assertNoInternalLeak(t, rec.Body.String(), sentinelPassword, validEmail, "not-an-email", "1234567")
 		})
@@ -358,7 +364,7 @@ func TestRegisterDuplicateEmailVariantsIntegration(t *testing.T) {
 	}
 	for _, variant := range variants {
 		rec := performRegisterRequest(router, marshalRegisterBody(t, variant, secondPassword))
-		assertRegisterErrorResponse(t, rec, http.StatusConflict, httpapi.CodeEmailAlreadyExists)
+		assertRegisterErrorResponse(t, rec, http.StatusConflict, apierror.CodeEmailAlreadyExists)
 		envelope := decodeRegisterJSON(t, rec.Body.Bytes())
 		errorObject := envelope["error"].(map[string]any)
 		if _, hasDetails := errorObject["details"]; hasDetails {
@@ -425,7 +431,7 @@ func TestRegisterConcurrentDuplicateIntegration(t *testing.T) {
 			assertRegisterResponseHeaders(t, rec)
 		case http.StatusConflict:
 			conflicts++
-			assertRegisterErrorResponse(t, rec, http.StatusConflict, httpapi.CodeEmailAlreadyExists)
+			assertRegisterErrorResponse(t, rec, http.StatusConflict, apierror.CodeEmailAlreadyExists)
 		default:
 			t.Fatalf("request %d status = %d, want 201 or 409; body=%s", i, rec.Code, rec.Body.String())
 		}
@@ -466,11 +472,11 @@ func TestRegisterInternalErrorReturnsGeneric500Integration(t *testing.T) {
 	const plainPassword = "InternalErrorPassword1"
 	rec := performRegisterRequest(router, marshalRegisterBody(t, email, plainPassword))
 
-	assertRegisterErrorResponse(t, rec, http.StatusInternalServerError, httpapi.CodeInternalError)
+	assertRegisterErrorResponse(t, rec, http.StatusInternalServerError, apierror.CodeInternalError)
 	envelope := decodeRegisterJSON(t, rec.Body.Bytes())
 	errorObject := envelope["error"].(map[string]any)
-	if errorObject["message"] != httpapi.MessageInternalError {
-		t.Fatalf("500 message = %v, want generic %q", errorObject["message"], httpapi.MessageInternalError)
+	if errorObject["message"] != apierror.MessageInternalError {
+		t.Fatalf("500 message = %v, want generic %q", errorObject["message"], apierror.MessageInternalError)
 	}
 	if _, hasDetails := errorObject["details"]; hasDetails {
 		t.Fatalf("500 response must not include details: %s", rec.Body.String())

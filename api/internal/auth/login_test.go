@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth/password"
 	"peo.local/app/internal/auth/session"
 	"peo.local/app/internal/config"
@@ -138,10 +139,10 @@ func TestServiceLoginUnknownEmailAndWrongPasswordAreIdentical(t *testing.T) {
 	if wrongErr == nil {
 		t.Fatal("wrong password Login() = nil, want 401")
 	}
-	if wrongErr.Status != http.StatusUnauthorized || wrongErr.Code != httpapi.CodeInvalidCredentials {
+	if wrongErr.Status != http.StatusUnauthorized || wrongErr.Envelope.Error.Code != apierror.CodeInvalidCredentials {
 		t.Fatalf("wrong password error = %+v, want 401 INVALID_CREDENTIALS", wrongErr)
 	}
-	if wrongErr.Message != httpapi.MessageInvalidCredentials || len(wrongErr.Details) != 0 {
+	if wrongErr.Envelope.Error.Message != apierror.MessageInvalidCredentials || len(wrongErr.Envelope.Error.Details) != 0 {
 		t.Fatalf("wrong password error shape = %+v, want generic message and no details", wrongErr)
 	}
 	if repo.sessionCalls != 0 {
@@ -153,11 +154,13 @@ func TestServiceLoginUnknownEmailAndWrongPasswordAreIdentical(t *testing.T) {
 	if unknownErr == nil {
 		t.Fatal("unknown email Login() = nil, want 401")
 	}
-	if unknownErr.Status != wrongErr.Status || unknownErr.Code != wrongErr.Code || unknownErr.Message != wrongErr.Message {
+	if unknownErr.Status != wrongErr.Status ||
+		unknownErr.Envelope.Error.Code != wrongErr.Envelope.Error.Code ||
+		unknownErr.Envelope.Error.Message != wrongErr.Envelope.Error.Message {
 		t.Fatalf("unknown email error = %+v, want identical to %+v", unknownErr, wrongErr)
 	}
-	if len(unknownErr.Details) != 0 {
-		t.Fatalf("unknown email details = %#v, want none", unknownErr.Details)
+	if len(unknownErr.Envelope.Error.Details) != 0 {
+		t.Fatalf("unknown email details = %#v, want none", unknownErr.Envelope.Error.Details)
 	}
 	if repo.sessionCalls != 0 {
 		t.Fatalf("sessions created on unknown email = %d, want 0", repo.sessionCalls)
@@ -169,7 +172,7 @@ func TestServiceLoginValidationAndPersistenceErrors(t *testing.T) {
 	service := NewService(repo, WithSessionConfig(config.SessionConfig{TTL: time.Hour}))
 
 	_, validationErr := service.Login(context.Background(), "bad", "short")
-	if validationErr == nil || validationErr.Status != http.StatusBadRequest || validationErr.Code != httpapi.CodeValidationError {
+	if validationErr == nil || validationErr.Status != http.StatusBadRequest || validationErr.Envelope.Error.Code != apierror.CodeValidationError {
 		t.Fatalf("validation error = %+v, want 400 VALIDATION_ERROR", validationErr)
 	}
 	if repo.lookupCalls != 0 || repo.sessionCalls != 0 {
@@ -183,11 +186,11 @@ func TestServiceLoginValidationAndPersistenceErrors(t *testing.T) {
 	}
 	repo.createErr = errors.New("insert session failed")
 	_, internalErr := service.Login(context.Background(), "user@example.com", "CorrectHorsePassword1")
-	if internalErr == nil || internalErr.Status != http.StatusInternalServerError || internalErr.Code != httpapi.CodeInternalError {
+	if internalErr == nil || internalErr.Status != http.StatusInternalServerError || internalErr.Envelope.Error.Code != apierror.CodeInternalError {
 		t.Fatalf("session error = %+v, want 500 INTERNAL_ERROR", internalErr)
 	}
-	if internalErr.Message != httpapi.MessageInternalError {
-		t.Fatalf("session error message = %q, want generic", internalErr.Message)
+	if internalErr.Envelope.Error.Message != apierror.MessageInternalError {
+		t.Fatalf("session error message = %q, want generic", internalErr.Envelope.Error.Message)
 	}
 	if repo.sessionCalls != 1 {
 		t.Fatalf("session attempts = %d, want 1", repo.sessionCalls)
@@ -214,6 +217,7 @@ func TestHandlerLoginSetsCookieOnlyOnSuccess(t *testing.T) {
 			before := time.Now().UTC()
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login",
 				strings.NewReader(`{"email":" User@Example.COM ","password":"`+plainPassword+`"}`))
+			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 
 			handler.ServeHTTP(rec, req)
@@ -306,21 +310,21 @@ func TestHandlerLoginFailuresNeverSetCookie(t *testing.T) {
 			}},
 			body:       `{"email":"user@example.com","password":"WrongPassword1"}`,
 			wantStatus: http.StatusUnauthorized,
-			wantCode:   httpapi.CodeInvalidCredentials,
+			wantCode:   apierror.CodeInvalidCredentials,
 		},
 		{
 			name:       "unknown email",
 			repo:       &fakeLoginRepository{getErr: store.ErrUserNotFound},
 			body:       `{"email":"missing@example.com","password":"` + plainPassword + `"}`,
 			wantStatus: http.StatusUnauthorized,
-			wantCode:   httpapi.CodeInvalidCredentials,
+			wantCode:   apierror.CodeInvalidCredentials,
 		},
 		{
 			name:       "validation",
 			repo:       &fakeLoginRepository{},
 			body:       `{"email":"bad","password":"short"}`,
 			wantStatus: http.StatusBadRequest,
-			wantCode:   httpapi.CodeValidationError,
+			wantCode:   apierror.CodeValidationError,
 			wantDetail: true,
 		},
 		{
@@ -333,7 +337,7 @@ func TestHandlerLoginFailuresNeverSetCookie(t *testing.T) {
 			},
 			body:       `{"email":"user@example.com","password":"` + plainPassword + `"}`,
 			wantStatus: http.StatusInternalServerError,
-			wantCode:   httpapi.CodeInternalError,
+			wantCode:   apierror.CodeInternalError,
 		},
 	}
 
@@ -341,6 +345,7 @@ func TestHandlerLoginFailuresNeverSetCookie(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := newLoginTestHandler(tc.repo, config.SessionConfig{TTL: time.Hour})
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 
 			handler.ServeHTTP(rec, req)

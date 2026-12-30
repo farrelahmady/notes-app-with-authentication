@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth"
 	"peo.local/app/internal/httpapi"
 )
@@ -133,8 +134,8 @@ func assertTestNotFound(t *testing.T, rec *httptest.ResponseRecorder) map[string
 	if len(errorObject) != 3 {
 		t.Fatalf("error keys = %v, want code, message, requestId", errorObject)
 	}
-	if errorObject["code"] != CodeNotFound || errorObject["message"] != MessageNotFound {
-		t.Fatalf("404 error = %#v, want %s/%s", errorObject, CodeNotFound, MessageNotFound)
+	if errorObject["code"] != apierror.CodeNotFound || errorObject["message"] != apierror.MessageNotFound {
+		t.Fatalf("404 error = %#v, want %s/%s", errorObject, apierror.CodeNotFound, apierror.MessageNotFound)
 	}
 	if _, hasDetails := errorObject["details"]; hasDetails {
 		t.Fatalf("404 must not include details: %s", rec.Body.String())
@@ -235,7 +236,7 @@ func TestHandlerListMapsTimestampAndIDs(t *testing.T) {
 	}
 }
 
-func TestHandlerGetInvalidIDReturnsNotFoundWithoutStoreCall(t *testing.T) {
+func TestHandlerGetInvalidIDReturnsValidationErrorWithoutStoreCall(t *testing.T) {
 	for _, raw := range []string{
 		"abc",
 		"12abc",
@@ -250,7 +251,7 @@ func TestHandlerGetInvalidIDReturnsNotFoundWithoutStoreCall(t *testing.T) {
 			handler := NewHandler(store)
 			rec := getNoteWithRouter(handler, "/notes/"+raw, 7)
 
-			assertTestNotFound(t, rec)
+			assertNoteValidationError(t, rec, FieldID)
 			if store.calls != 0 {
 				t.Fatalf("store calls = %d, want 0 for invalid id", store.calls)
 			}
@@ -297,7 +298,7 @@ func TestHandlerGetUnexpectedErrorReturnsGeneric500(t *testing.T) {
 	}
 	envelope := decodeTestEnvelope(t, rec)
 	errorObject := envelope["error"].(map[string]any)
-	if errorObject["code"] != httpapi.CodeInternalError || errorObject["message"] != httpapi.MessageInternalError {
+	if errorObject["code"] != apierror.CodeInternalError || errorObject["message"] != apierror.MessageInternalError {
 		t.Fatalf("500 error = %#v", errorObject)
 	}
 }
@@ -390,7 +391,7 @@ func TestHandlerMissingPrincipalFailsClosedBeforeStoreOrParsing(t *testing.T) {
 			}
 			envelope := decodeTestEnvelope(t, rec)
 			errorObject := envelope["error"].(map[string]any)
-			if errorObject["code"] != httpapi.CodeUnauthorized {
+			if errorObject["code"] != apierror.CodeUnauthenticated {
 				t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
 			}
 			if store.calls != 0 {
@@ -440,7 +441,7 @@ func TestHandlerNonPositivePrincipalFailsClosedBeforeStoreOrParsing(t *testing.T
 				}
 				envelope := decodeTestEnvelope(t, rec)
 				errorObject := envelope["error"].(map[string]any)
-				if errorObject["code"] != httpapi.CodeUnauthorized {
+				if errorObject["code"] != apierror.CodeUnauthenticated {
 					t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
 				}
 				if store.calls != 0 {
@@ -475,7 +476,7 @@ func decodeNoteSuccessData(t *testing.T, rec *httptest.ResponseRecorder) map[str
 	return envelope.Data
 }
 
-func assertNoteValidationError(t *testing.T, rec *httptest.ResponseRecorder, wantField, wantCode string) {
+func assertNoteValidationError(t *testing.T, rec *httptest.ResponseRecorder, wantField string) {
 	t.Helper()
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
@@ -496,31 +497,19 @@ func assertNoteValidationError(t *testing.T, rec *httptest.ResponseRecorder, wan
 	if !ok {
 		t.Fatalf("missing error object: %s", rec.Body.String())
 	}
-	if errorObject["code"] != httpapi.CodeValidationError || errorObject["message"] != httpapi.MessageValidationError {
+	if errorObject["code"] != apierror.CodeValidationError || errorObject["message"] != apierror.MessageValidationError {
 		t.Fatalf("400 error = %#v", errorObject)
 	}
 	if errorObject["requestId"] != rec.Header().Get(httpapi.RequestIDHeader) {
 		t.Fatalf("error.requestId = %v, header = %q", errorObject["requestId"], rec.Header().Get(httpapi.RequestIDHeader))
 	}
-	details, ok := errorObject["details"].([]any)
+	details, ok := errorObject["details"].(map[string]any)
 	if !ok || len(details) == 0 {
-		t.Fatalf("details = %#v, want non-empty array", errorObject["details"])
+		t.Fatalf("details = %#v, want non-empty object", errorObject["details"])
 	}
-	found := false
-	for _, raw := range details {
-		detail, ok := raw.(map[string]any)
-		if !ok {
-			t.Fatalf("detail entry = %#v, want object", raw)
-		}
-		if detail["field"] == wantField && detail["code"] == wantCode {
-			if message, _ := detail["message"].(string); strings.TrimSpace(message) == "" {
-				t.Fatalf("detail message is empty: %#v", detail)
-			}
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("details = %#v, want field=%q code=%q", details, wantField, wantCode)
+	message, hasField := details[wantField].(string)
+	if !hasField || strings.TrimSpace(message) == "" {
+		t.Fatalf("details = %#v, want non-empty field %q", details, wantField)
 	}
 }
 
@@ -566,23 +555,22 @@ func TestHandlerCreateValidationErrorsDoNotTouchStore(t *testing.T) {
 		name      string
 		body      string
 		wantField string
-		wantCode  string
 	}{
-		{name: "malformed json", body: `{"title":`, wantField: FieldBody, wantCode: DetailCodeInvalidJSON},
-		{name: "trailing data", body: `{"title":"a","content":"b"} {"x":1}`, wantField: FieldBody, wantCode: DetailCodeInvalidJSON},
-		{name: "array body", body: `[{"title":"a","content":"b"}]`, wantField: FieldBody, wantCode: DetailCodeInvalidJSON},
-		{name: "primitive body", body: `"text"`, wantField: FieldBody, wantCode: DetailCodeInvalidJSON},
-		{name: "null body", body: `null`, wantField: FieldBody, wantCode: DetailCodeInvalidJSON},
-		{name: "empty body", body: ``, wantField: FieldBody, wantCode: DetailCodeInvalidJSON},
-		{name: "missing title", body: `{"content":"b"}`, wantField: FieldTitle, wantCode: httpapi.DetailCodeRequired},
-		{name: "null title", body: `{"title":null,"content":"b"}`, wantField: FieldTitle, wantCode: httpapi.DetailCodeRequired},
-		{name: "blank title", body: `{"title":" \t\n ","content":"b"}`, wantField: FieldTitle, wantCode: httpapi.DetailCodeRequired},
-		{name: "wrong title type", body: `{"title":123,"content":"b"}`, wantField: FieldTitle, wantCode: DetailCodeInvalidType},
-		{name: "nul in title", body: `{"title":"a\u0000b","content":"b"}`, wantField: FieldTitle, wantCode: DetailCodeInvalidValue},
-		{name: "missing content", body: `{"title":"a"}`, wantField: FieldContent, wantCode: httpapi.DetailCodeRequired},
-		{name: "null content", body: `{"title":"a","content":null}`, wantField: FieldContent, wantCode: httpapi.DetailCodeRequired},
-		{name: "wrong content type", body: `{"title":"a","content":5}`, wantField: FieldContent, wantCode: DetailCodeInvalidType},
-		{name: "nul in content", body: `{"title":"a","content":"x\u0000y"}`, wantField: FieldContent, wantCode: DetailCodeInvalidValue},
+		{name: "malformed json", body: `{"title":`, wantField: FieldBody},
+		{name: "trailing data", body: `{"title":"a","content":"b"} {"x":1}`, wantField: FieldBody},
+		{name: "array body", body: `[{"title":"a","content":"b"}]`, wantField: FieldBody},
+		{name: "primitive body", body: `"text"`, wantField: FieldBody},
+		{name: "null body", body: `null`, wantField: FieldBody},
+		{name: "empty body", body: ``, wantField: FieldBody},
+		{name: "missing title", body: `{"content":"b"}`, wantField: FieldTitle},
+		{name: "null title", body: `{"title":null,"content":"b"}`, wantField: FieldTitle},
+		{name: "blank title", body: `{"title":" \t\n ","content":"b"}`, wantField: FieldTitle},
+		{name: "wrong title type", body: `{"title":123,"content":"b"}`, wantField: FieldTitle},
+		{name: "nul in title", body: `{"title":"a\u0000b","content":"b"}`, wantField: FieldTitle},
+		{name: "missing content", body: `{"title":"a"}`, wantField: FieldContent},
+		{name: "null content", body: `{"title":"a","content":null}`, wantField: FieldContent},
+		{name: "wrong content type", body: `{"title":"a","content":5}`, wantField: FieldContent},
+		{name: "nul in content", body: `{"title":"a","content":"x\u0000y"}`, wantField: FieldContent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -590,7 +578,7 @@ func TestHandlerCreateValidationErrorsDoNotTouchStore(t *testing.T) {
 			handler := NewHandler(store)
 			rec := serveWithRouter(handler, http.MethodPost, "/notes", tc.body, 7, true)
 
-			assertNoteValidationError(t, rec, tc.wantField, tc.wantCode)
+			assertNoteValidationError(t, rec, tc.wantField)
 			if store.calls != 0 {
 				t.Fatalf("store calls = %d, want 0", store.calls)
 			}
@@ -607,12 +595,15 @@ func TestHandlerCreateMissingBothFieldsReportsBothDetails(t *testing.T) {
 	}
 	envelope := decodeTestEnvelope(t, rec)
 	errorObject := envelope["error"].(map[string]any)
-	details := errorObject["details"].([]any)
-	if len(details) != 2 {
-		t.Fatalf("details = %#v, want 2 entries", details)
+	details, ok := errorObject["details"].(map[string]any)
+	if !ok || len(details) != 2 {
+		t.Fatalf("details = %#v, want 2 entries", errorObject["details"])
 	}
-	if details[0].(map[string]any)["field"] != FieldTitle || details[1].(map[string]any)["field"] != FieldContent {
-		t.Fatalf("details = %#v, want title then content", details)
+	if message, _ := details[FieldTitle].(string); strings.TrimSpace(message) == "" {
+		t.Fatalf("details = %#v, want title message", details)
+	}
+	if message, _ := details[FieldContent].(string); strings.TrimSpace(message) == "" {
+		t.Fatalf("details = %#v, want content message", details)
 	}
 	if store.calls != 0 {
 		t.Fatalf("store calls = %d, want 0", store.calls)
@@ -651,7 +642,7 @@ func TestHandlerCreateUnexpectedErrorReturnsGeneric500(t *testing.T) {
 	}
 	envelope := decodeTestEnvelope(t, rec)
 	errorObject := envelope["error"].(map[string]any)
-	if errorObject["code"] != httpapi.CodeInternalError || errorObject["message"] != httpapi.MessageInternalError {
+	if errorObject["code"] != apierror.CodeInternalError || errorObject["message"] != apierror.MessageInternalError {
 		t.Fatalf("500 error = %#v", errorObject)
 	}
 }
@@ -668,7 +659,7 @@ func TestHandlerCreateMissingPrincipalFailsClosedBeforeDecode(t *testing.T) {
 	}
 	envelope := decodeTestEnvelope(t, rec)
 	errorObject := envelope["error"].(map[string]any)
-	if errorObject["code"] != httpapi.CodeUnauthorized {
+	if errorObject["code"] != apierror.CodeUnauthenticated {
 		t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
 	}
 	if store.calls != 0 {
@@ -711,7 +702,7 @@ func TestHandlerUpdateSuccessTrimsTitleAndUsesSessionOwner(t *testing.T) {
 	}
 }
 
-func TestHandlerUpdateValidatesPayloadBeforeLookupAndMutation(t *testing.T) {
+func TestHandlerUpdateValidatesIDThenPayloadBeforeLookupAndMutation(t *testing.T) {
 	store := &fakeStore{}
 	store.updateFn = func(_ context.Context, _, _ int64, _, _ string) (Note, error) {
 		return Note{}, errors.New("must not be called")
@@ -721,17 +712,16 @@ func TestHandlerUpdateValidatesPayloadBeforeLookupAndMutation(t *testing.T) {
 		target    string
 		body      string
 		wantField string
-		wantCode  string
 	}{
-		{name: "invalid payload with valid id", target: "/notes/42", body: `{"title":" ","content":"b"}`, wantField: FieldTitle, wantCode: httpapi.DetailCodeRequired},
-		{name: "invalid payload with invalid id", target: "/notes/not-an-id", body: `{"title":"a"}`, wantField: FieldContent, wantCode: httpapi.DetailCodeRequired},
-		{name: "malformed json", target: "/notes/42", body: `{`, wantField: FieldBody, wantCode: DetailCodeInvalidJSON},
-		{name: "nul content", target: "/notes/42", body: `{"title":"a","content":"x\u0000y"}`, wantField: FieldContent, wantCode: DetailCodeInvalidValue},
+		{name: "invalid payload with valid id", target: "/notes/42", body: `{"title":" ","content":"b"}`, wantField: FieldTitle},
+		{name: "invalid id wins over invalid payload", target: "/notes/not-an-id", body: `{"title":"a"}`, wantField: FieldID},
+		{name: "malformed json", target: "/notes/42", body: `{`, wantField: FieldBody},
+		{name: "nul content", target: "/notes/42", body: `{"title":"a","content":"x\u0000y"}`, wantField: FieldContent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := serveWithRouter(NewHandler(store), http.MethodPut, tc.target, tc.body, 7, true)
-			assertNoteValidationError(t, rec, tc.wantField, tc.wantCode)
+			assertNoteValidationError(t, rec, tc.wantField)
 			if store.calls != 0 {
 				t.Fatalf("store calls = %d, want 0", store.calls)
 			}
@@ -739,7 +729,7 @@ func TestHandlerUpdateValidatesPayloadBeforeLookupAndMutation(t *testing.T) {
 	}
 }
 
-func TestHandlerUpdateInvalidIDReturnsNotFoundWithoutStoreCall(t *testing.T) {
+func TestHandlerUpdateInvalidIDReturnsValidationErrorWithoutStoreCall(t *testing.T) {
 	for _, raw := range []string{
 		"abc",
 		"12abc",
@@ -752,7 +742,7 @@ func TestHandlerUpdateInvalidIDReturnsNotFoundWithoutStoreCall(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			store := &fakeStore{}
 			rec := serveWithRouter(NewHandler(store), http.MethodPut, "/notes/"+raw, `{"title":"a","content":"b"}`, 7, true)
-			assertTestNotFound(t, rec)
+			assertNoteValidationError(t, rec, FieldID)
 			if store.calls != 0 {
 				t.Fatalf("store calls = %d, want 0 for invalid id", store.calls)
 			}
@@ -818,12 +808,12 @@ func TestHandlerDeleteSuccessReturnsOnlyID(t *testing.T) {
 	}
 }
 
-func TestHandlerDeleteInvalidIDReturnsNotFoundWithoutStoreCall(t *testing.T) {
+func TestHandlerDeleteInvalidIDReturnsValidationErrorWithoutStoreCall(t *testing.T) {
 	for _, raw := range []string{"abc", "0", "-1", "999999999999999999999999999999"} {
 		t.Run(raw, func(t *testing.T) {
 			store := &fakeStore{}
 			rec := serveWithRouter(NewHandler(store), http.MethodDelete, "/notes/"+raw, "", 7, true)
-			assertTestNotFound(t, rec)
+			assertNoteValidationError(t, rec, FieldID)
 			if store.calls != 0 {
 				t.Fatalf("store calls = %d, want 0 for invalid id", store.calls)
 			}
@@ -886,7 +876,7 @@ func TestHandlerMutationMissingPrincipalFailsClosedBeforeDecodeOrIDParsing(t *te
 			}
 			envelope := decodeTestEnvelope(t, rec)
 			errorObject := envelope["error"].(map[string]any)
-			if errorObject["code"] != httpapi.CodeUnauthorized {
+			if errorObject["code"] != apierror.CodeUnauthenticated {
 				t.Fatalf("error.code = %v, want UNAUTHORIZED", errorObject["code"])
 			}
 			if store.calls != 0 {

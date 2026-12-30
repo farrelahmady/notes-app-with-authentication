@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth/password"
-	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/store"
 )
 
@@ -81,7 +81,7 @@ func TestServiceRegisterRejectsInvalidCredentialsBeforeRepository(t *testing.T) 
 			if apiErr == nil {
 				t.Fatal("Register() = nil, want validation error")
 			}
-			if apiErr.Status != 400 || apiErr.Code != httpapi.CodeValidationError {
+			if apiErr.Status != 400 || apiErr.Envelope.Error.Code != apierror.CodeValidationError {
 				t.Fatalf("Register() error = %+v, want 400 VALIDATION_ERROR", apiErr)
 			}
 			if repo.calls != 0 {
@@ -95,11 +95,14 @@ func TestServiceRegisterMapsDuplicateAndInternalErrors(t *testing.T) {
 	repo := &fakeUserRepository{createErr: store.ErrEmailAlreadyExists}
 	service := NewService(repo)
 	_, apiErr := service.Register(context.Background(), "user@example.com", strings.Repeat("p", 14))
-	if apiErr == nil || apiErr.Status != 409 || apiErr.Code != httpapi.CodeEmailAlreadyExists {
+	if apiErr == nil || apiErr.Status != 409 || apiErr.Envelope.Error.Code != apierror.CodeEmailAlreadyExists {
 		t.Fatalf("duplicate Register() error = %+v, want 409 EMAIL_ALREADY_EXISTS", apiErr)
 	}
-	if len(apiErr.Details) != 0 {
-		t.Fatalf("duplicate details = %#v, want none", apiErr.Details)
+	if apiErr.Envelope.Error.Message != apierror.MessageEmailAlreadyExists {
+		t.Fatalf("duplicate message = %q, want %q", apiErr.Envelope.Error.Message, apierror.MessageEmailAlreadyExists)
+	}
+	if len(apiErr.Envelope.Error.Details) != 0 {
+		t.Fatalf("duplicate details = %#v, want none", apiErr.Envelope.Error.Details)
 	}
 
 	internalCause := errors.New("SQL SELECT credential FROM users; internal-detail")
@@ -107,13 +110,13 @@ func TestServiceRegisterMapsDuplicateAndInternalErrors(t *testing.T) {
 	service = NewService(repo)
 	rawPassword := strings.Repeat("p", 14)
 	_, apiErr = service.Register(context.Background(), "user@example.com", rawPassword)
-	if apiErr == nil || apiErr.Status != 500 || apiErr.Code != httpapi.CodeInternalError {
+	if apiErr == nil || apiErr.Status != 500 || apiErr.Envelope.Error.Code != apierror.CodeInternalError {
 		t.Fatalf("internal Register() error = %+v, want 500 INTERNAL_ERROR", apiErr)
 	}
-	if apiErr.Message != httpapi.MessageInternalError {
-		t.Fatalf("internal message = %q, want generic", apiErr.Message)
+	if apiErr.Envelope.Error.Message != apierror.MessageInternalError {
+		t.Fatalf("internal message = %q, want generic", apiErr.Envelope.Error.Message)
 	}
-	if strings.Contains(apiErr.Error(), rawPassword) || strings.Contains(apiErr.Message, "SQL") {
+	if strings.Contains(apiErr.Error(), rawPassword) || strings.Contains(apiErr.Envelope.Error.Message, "SQL") {
 		t.Fatalf("internal error leaks details: %v", apiErr)
 	}
 }

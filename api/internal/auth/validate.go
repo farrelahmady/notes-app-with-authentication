@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/httpapi"
 )
 
@@ -23,6 +24,15 @@ const (
 	MaxPasswordBytes = 4096
 )
 
+// Safe validation detail messages. Raw input values are never echoed.
+const (
+	messageEmailRequired    = "Email wajib diisi."
+	messageEmailInvalid     = "Email tidak valid."
+	messagePasswordRequired = "Password wajib diisi."
+	messagePasswordTooShort = "Password minimal 8 karakter."
+	messagePasswordTooLong  = "Password terlalu panjang."
+)
+
 // NormalizeEmail trims surrounding whitespace and lowercases the address before
 // any validation, storage, or lookup.
 func NormalizeEmail(raw string) string {
@@ -32,86 +42,63 @@ func NormalizeEmail(raw string) string {
 // ValidateEmail normalizes raw and validates the resulting address. It returns
 // the normalized address on success or a 400 validation error without echoing
 // the input value.
-func ValidateEmail(raw string) (string, *httpapi.APIError) {
+func ValidateEmail(raw string) (string, *apierror.APIError) {
 	normalized := NormalizeEmail(raw)
-	detail := emailDetail(normalized)
-	if detail != nil {
-		return "", httpapi.Validation([]httpapi.ErrorDetail{*detail})
+	if message := emailDetail(normalized); message != "" {
+		return "", apierror.ValidationError(map[string]string{FieldEmail: message})
 	}
 	return normalized, nil
 }
 
 // ValidatePassword validates a password without trimming it. Passwords must be
 // 8 to 1024 Unicode code points and at most 4096 bytes.
-func ValidatePassword(password string) *httpapi.APIError {
-	detail := passwordDetail(password)
-	if detail == nil {
-		return nil
+func ValidatePassword(password string) *apierror.APIError {
+	if message := passwordDetail(password); message != "" {
+		return apierror.ValidationError(map[string]string{FieldPassword: message})
 	}
-	return httpapi.Validation([]httpapi.ErrorDetail{*detail})
+	return nil
 }
 
 // ValidateCredentials validates and normalizes registration or login
 // credentials. On success it returns the normalized email and nil error. On
-// failure it returns a 400 validation error with one detail per invalid field
-// in email, password order; input values are never echoed.
-func ValidateCredentials(email, password string) (string, *httpapi.APIError) {
+// failure it returns a 400 validation error with one safe message per invalid
+// field; input values are never echoed.
+func ValidateCredentials(email, password string) (string, *apierror.APIError) {
 	normalized := NormalizeEmail(email)
-
-	var details []httpapi.ErrorDetail
-	if detail := emailDetail(normalized); detail != nil {
-		details = append(details, *detail)
+	details := make(map[string]string)
+	if message := emailDetail(normalized); message != "" {
+		details[FieldEmail] = message
 	}
-	if detail := passwordDetail(password); detail != nil {
-		details = append(details, *detail)
+	if message := passwordDetail(password); message != "" {
+		details[FieldPassword] = message
 	}
 	if len(details) > 0 {
-		return "", httpapi.Validation(details)
+		return "", apierror.ValidationError(details)
 	}
 	return normalized, nil
 }
 
-func emailDetail(normalized string) *httpapi.ErrorDetail {
+func emailDetail(normalized string) string {
 	switch {
 	case normalized == "":
-		return &httpapi.ErrorDetail{
-			Field:   FieldEmail,
-			Code:    httpapi.DetailCodeRequired,
-			Message: "This field is required.",
-		}
+		return messageEmailRequired
 	case len(normalized) > MaxEmailBytes || !httpapi.IsValidEmail(normalized):
-		return &httpapi.ErrorDetail{
-			Field:   FieldEmail,
-			Code:    httpapi.DetailCodeInvalidEmail,
-			Message: "Email is invalid.",
-		}
+		return messageEmailInvalid
 	default:
-		return nil
+		return ""
 	}
 }
 
-func passwordDetail(password string) *httpapi.ErrorDetail {
+func passwordDetail(password string) string {
 	if password == "" {
-		return &httpapi.ErrorDetail{
-			Field:   FieldPassword,
-			Code:    httpapi.DetailCodeRequired,
-			Message: "This field is required.",
-		}
+		return messagePasswordRequired
 	}
 	runeCount := utf8.RuneCountInString(password)
 	if runeCount < MinPasswordRunes {
-		return &httpapi.ErrorDetail{
-			Field:   FieldPassword,
-			Code:    httpapi.DetailCodeMinLength,
-			Message: "Password is too short.",
-		}
+		return messagePasswordTooShort
 	}
 	if runeCount > MaxPasswordRunes || len(password) > MaxPasswordBytes {
-		return &httpapi.ErrorDetail{
-			Field:   FieldPassword,
-			Code:    httpapi.DetailCodeMaxLength,
-			Message: "Password is too long.",
-		}
+		return messagePasswordTooLong
 	}
-	return nil
+	return ""
 }

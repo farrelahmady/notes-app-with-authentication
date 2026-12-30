@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth/session"
 	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/notes"
@@ -75,29 +76,20 @@ func notesSuiteAssertValidationError(t *testing.T, rec *httptest.ResponseRecorde
 	if !ok || len(errorObject) != 4 {
 		t.Fatalf("400 error = %#v, want code, message, details, requestId", envelope["error"])
 	}
-	if errorObject["code"] != httpapi.CodeValidationError || errorObject["message"] != httpapi.MessageValidationError {
+	if errorObject["code"] != apierror.CodeValidationError || errorObject["message"] != apierror.MessageValidationError {
 		t.Fatalf("400 error = %#v", errorObject)
 	}
 	if errorObject["requestId"] != headerID {
 		t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
 	}
-	details, ok := errorObject["details"].([]any)
+	details, ok := errorObject["details"].(map[string]any)
 	if !ok || len(details) == 0 {
-		t.Fatalf("400 details = %#v, want non-empty array", errorObject["details"])
+		t.Fatalf("400 details = %#v, want non-empty object", errorObject["details"])
 	}
-	for _, raw := range details {
-		detail, ok := raw.(map[string]any)
-		if !ok {
-			t.Fatalf("400 detail = %#v, want object", raw)
-		}
-		if field, _ := detail["field"].(string); strings.TrimSpace(field) == "" {
-			t.Fatalf("400 detail missing field: %#v", detail)
-		}
-		if code, _ := detail["code"].(string); strings.TrimSpace(code) == "" {
-			t.Fatalf("400 detail missing code: %#v", detail)
-		}
-		if message, _ := detail["message"].(string); strings.TrimSpace(message) == "" {
-			t.Fatalf("400 detail missing message: %#v", detail)
+	for field, raw := range details {
+		message, _ := raw.(string)
+		if strings.TrimSpace(field) == "" || strings.TrimSpace(message) == "" {
+			t.Fatalf("400 detail = (%q, %#v), want non-empty field and message", field, raw)
 		}
 	}
 	assertNoInternalLeak(t, rec.Body.String(), forbidden...)
@@ -129,7 +121,7 @@ func notesSuiteAssertUnauthorized(t *testing.T, rec *httptest.ResponseRecorder, 
 	if !ok || len(errorObject) != 3 {
 		t.Fatalf("401 error = %#v, want code, message, requestId", envelope["error"])
 	}
-	if errorObject["code"] != httpapi.CodeUnauthorized || errorObject["message"] != httpapi.MessageUnauthorized {
+	if errorObject["code"] != apierror.CodeUnauthenticated || errorObject["message"] != apierror.MessageUnauthenticated {
 		t.Fatalf("401 error = %#v", errorObject)
 	}
 	if errorObject["requestId"] != headerID {
@@ -176,8 +168,8 @@ func notesSuiteAssertNotFound(t *testing.T, rec *httptest.ResponseRecorder, forb
 	if !ok || len(errorObject) != 3 {
 		t.Fatalf("404 error = %#v, want code, message, requestId", envelope["error"])
 	}
-	if errorObject["code"] != notes.CodeNotFound || errorObject["message"] != notes.MessageNotFound {
-		t.Fatalf("404 error = %#v, want %s/%s", errorObject, notes.CodeNotFound, notes.MessageNotFound)
+	if errorObject["code"] != apierror.CodeNotFound || errorObject["message"] != apierror.MessageNotFound {
+		t.Fatalf("404 error = %#v, want %s/%s", errorObject, apierror.CodeNotFound, apierror.MessageNotFound)
 	}
 	if errorObject["requestId"] != headerID {
 		t.Fatalf("error.requestId = %v, want %q", errorObject["requestId"], headerID)
@@ -461,11 +453,16 @@ func TestNotesAPIAcceptanceValidationMatrixNoMutationIntegration(t *testing.T) {
 		})
 	}
 
-	// Invalid payloads are still rejected with 400 before any id lookup, even
-	// when the path id itself is invalid.
-	t.Run("update invalid payload with invalid id", func(t *testing.T) {
+	// The path id format is validated first, so an invalid id yields 400 with
+	// details.id even when the payload is also invalid.
+	t.Run("update invalid id with invalid payload", func(t *testing.T) {
 		rec := performNotesWriteRequest(router, http.MethodPut, "/api/v1/notes/not-an-id", token, true, `{"title":" ","content":"RAHASIA"}`)
 		notesSuiteAssertValidationError(t, rec, "RAHASIA")
+		envelope := decodeRegisterJSON(t, rec.Body.Bytes())
+		details := envelope["error"].(map[string]any)["details"].(map[string]any)
+		if message, _ := details["id"].(string); strings.TrimSpace(message) == "" {
+			t.Fatalf("details = %#v, want field id", details)
+		}
 		assertBaselineUnchanged(t, "invalid update with invalid id")
 	})
 }
@@ -739,8 +736,8 @@ func TestNotesAPIAcceptanceTwoUserIDORAndUniform404Integration(t *testing.T) {
 		})
 	}
 
-	// Missing and invalid ids produce the same opaque 404 for GET, PUT, and
-	// DELETE as another user's note.
+	// Missing valid ids produce the same opaque 404 for GET, PUT, and DELETE as
+	// another user's note.
 	for _, tc := range []struct {
 		name   string
 		method string
@@ -769,7 +766,12 @@ func TestNotesAPIAcceptanceTwoUserIDORAndUniform404Integration(t *testing.T) {
 					body = `{"title":"Dibajak","content":"diubah"}`
 				}
 				rec := performNotesWriteRequest(router, method, target, ownerToken, true, body)
-				compare404(t, name, rec, "Rahasia", "isi rahasia", "Dibajak", "diubah")
+				notesSuiteAssertValidationError(t, rec, "Rahasia", "isi rahasia", "Dibajak", "diubah")
+				envelope := decodeRegisterJSON(t, rec.Body.Bytes())
+				details := envelope["error"].(map[string]any)["details"].(map[string]any)
+				if message, _ := details["id"].(string); strings.TrimSpace(message) == "" {
+					t.Fatalf("details = %#v, want field id", details)
+				}
 			})
 		}
 	}

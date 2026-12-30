@@ -2,6 +2,16 @@ openapi: 3.1.0
 info:
   title: Generated Application API
   version: 0.1.0
+  description: >-
+    Base path /api/v1. Every success response uses the envelope
+    {"data": ..., "meta": {"requestId": ...}}. Every error response uses
+    Content-Type application/json and the envelope
+    {"error": {"code": "...", "message": "...", "details": {...}, "requestId": "..."}}
+    with exactly one top-level key "error". details is present only for 400
+    VALIDATION_ERROR and is a map of field names to safe messages; it never
+    echoes raw input values or internal details. requestId matches the
+    X-Request-ID response header. Unknown /api/v1 routes also return the
+    standard JSON 404 NOT_FOUND envelope.
 servers:
   - url: /api/v1
 paths:
@@ -36,8 +46,15 @@ paths:
         Public registration endpoint. Normalizes the email (trim and lowercase),
         validates the password, stores an Argon2id hash, and returns only the
         public user data. Registration never creates a session, never sets a
-        cookie, and never returns a token. Request bodies are limited to 16 KiB
-        and must be a single JSON object with no unknown fields.
+        cookie, and never returns a token. The request must have Content-Type
+        application/json (charset parameter allowed) and a body limited to 16
+        KiB containing a single JSON object with no unknown fields. Wrong or
+        missing Content-Type, empty or malformed bodies, invalid JSON types,
+        invalid email/password values, and unknown fields return 400
+        VALIDATION_ERROR with safe details keyed by field name (email,
+        password, body, or contentType). Duplicate emails are detected
+        case-insensitively and return 409 EMAIL_ALREADY_EXISTS without leaking
+        raw database errors.
       security: []
       requestBody:
         required: true
@@ -61,7 +78,7 @@ paths:
         "400":
           $ref: '#/components/responses/BadRequest'
         "409":
-          $ref: '#/components/responses/Conflict'
+          $ref: '#/components/responses/EmailConflict'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /auth/login:
@@ -70,13 +87,18 @@ paths:
       summary: Log in with email and password
       description: >-
         Public login endpoint. Normalizes the email (trim and lowercase),
-        validates the request strictly, verifies the Argon2id password hash,
-        and creates a new opaque server-side session. A successful login
-        returns only id and email in the body and sets the session cookie after
-        the session row is persisted. Unknown emails and wrong passwords return
-        the same generic 401 INVALID_CREDENTIALS response without setting a
-        cookie or creating a session. Request bodies are limited to 16 KiB and
-        must be a single JSON object with no unknown fields.
+        validates the request strictly with Content-Type application/json
+        (charset allowed) and a single JSON object body limited to 16 KiB
+        with no unknown fields, verifies the Argon2id password hash, and creates
+        a new opaque server-side session. A successful login returns only id and
+        email in the body and sets the session cookie after the session row is
+        persisted. Unknown emails and wrong passwords return the identical
+        generic 401 INVALID_CREDENTIALS response with message "Email atau
+        password salah." without setting a cookie or creating a session.
+        Wrong or missing Content-Type, empty or malformed bodies, invalid JSON
+        types, unknown fields, and invalid field values return 400
+        VALIDATION_ERROR with safe details keyed by field name (email, password,
+        body, or contentType).
       security: []
       requestBody:
         required: true
@@ -116,11 +138,13 @@ paths:
         and returns only the public user projection (id and email) for the
         session owner. Identity is derived solely from the server-side session;
         query, header, path, or body values cannot select another user.
-        Missing, empty, malformed, unknown, revoked, and expired sessions all
-        return the same generic 401 UNAUTHENTICATED envelope. The response
-        never includes passwords, password hashes, session tokens, token
-        hashes, or cookie values. This is the canonical session guard endpoint
-        used by the Next.js server-side guard and client API wrapper.
+        Missing, empty, malformed, oversized, unknown, revoked (logged out), and
+        expired sessions all return the identical generic 401 UNAUTHENTICATED
+        envelope with message "Sesi tidak valid atau telah berakhir." and no
+        details. The response never includes passwords, password hashes, session
+        tokens, token hashes, or cookie values. This is the canonical session
+        guard endpoint used by the Next.js server-side guard and client API
+        wrapper.
       security:
         - cookieAuth: []
       responses:
@@ -136,7 +160,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SessionResponse'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /auth/session:
@@ -148,8 +172,9 @@ paths:
         Deprecated compatibility alias with identical behavior and response
         shape to GET /auth/me. Protected endpoint requiring the HttpOnly
         session cookie; active sessions return the public user projection and
-        missing, malformed, unknown, revoked, or expired sessions return the
-        same generic 401 UNAUTHENTICATED envelope.
+        every missing, malformed, unknown, logged-out, or expired session
+        returns the identical generic 401 UNAUTHENTICATED envelope with message
+        "Sesi tidak valid atau telah berakhir." and no details.
       security:
         - cookieAuth: []
       responses:
@@ -165,7 +190,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SessionResponse'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /auth/logout:
@@ -179,9 +204,12 @@ paths:
         same user and sessions of other users remain active. A row already
         revoked by a concurrent request is treated idempotently. On success
         returns 204 No Content with an empty body and sends a Set-Cookie header
-        that clears the session cookie. Replaying the old session cookie after
-        logout returns 401 UNAUTHENTICATED. On failure no success is claimed
-        and no clearing cookie is sent.
+        that clears the session cookie. Every missing, malformed, unknown,
+        expired, or already logged-out session returns the identical generic
+        401 UNAUTHENTICATED envelope with message "Sesi tidak valid atau telah
+        berakhir." and no details. Replaying the old session cookie after logout
+        returns that same 401. On failure no success is claimed and no clearing
+        cookie is sent.
       security:
         - cookieAuth: []
       responses:
@@ -197,7 +225,7 @@ paths:
             Set-Cookie:
               $ref: '#/components/headers/ClearSessionCookie'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /notes:
@@ -215,11 +243,12 @@ paths:
         normal list and a non-empty q of at most 100 Unicode code points
         matches notes whose title or content contains q as a case-insensitive
         substring. The characters %, _, and backslash in q are matched
-        literally. Invalid UTF-8 or a trimmed q longer than 100 code points
-        returns 400 VALIDATION_ERROR with a detail referring to field q. A
-        missing, unknown, revoked, expired, or malformed session always returns
-        401 before q is validated. No matches returns 200 with an empty array.
-        Pagination is not part of this endpoint.
+        literally. Invalid UTF-8, NUL characters, or a trimmed q longer than 100
+        code points returns 400 VALIDATION_ERROR with details keyed by "q" and
+        a safe message that never echoes the query. A missing, unknown,
+        revoked, expired, or malformed session always returns 401
+        UNAUTHENTICATED before q is validated. No matches returns 200 with an
+        empty array. Pagination is not part of this endpoint.
       security:
         - cookieAuth: []
       parameters:
@@ -231,8 +260,9 @@ paths:
             content. Surrounding whitespace is trimmed first; an empty or
             whitespace-only value uses the normal list path. Maximum 100
             Unicode code points after trimming; 100 is accepted and more is
-            rejected with 400. %, _, and backslash are escaped and matched
-            literally. Invalid UTF-8 returns 400 VALIDATION_ERROR.
+            rejected with 400 VALIDATION_ERROR details.q. %, _, and backslash
+            are escaped and matched literally. Invalid UTF-8 or NUL characters
+            also return 400 VALIDATION_ERROR details.q.
           schema:
             type: string
             maxLength: 100
@@ -250,9 +280,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/NoteListResponse'
         "400":
-          $ref: '#/components/responses/NoteSearchValidationError'
+          $ref: '#/components/responses/BadRequest'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "500":
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -260,12 +290,17 @@ paths:
       summary: Create a note for the authenticated user
       description: >-
         Protected endpoint. Requires the HttpOnly session cookie issued by
-        login. Accepts exactly one JSON object with title and content. Title is
-        required, trimmed, and must be non-empty after trimming; content is
-        required and may be empty but is not trimmed. NUL characters are
-        rejected. Unknown fields (including id and user_id) are ignored and
-        cannot override server-generated identity or ownership, which always
-        come from the session. Returns 201 with the persisted Note.
+        login. The request must have Content-Type application/json (charset
+        parameter allowed) and a single JSON object body limited to 16 KiB with
+        title and content. Title is required, trimmed, and must be non-empty
+        after trimming; content is required and may be empty but is not trimmed.
+        NUL characters are rejected. Wrong or missing Content-Type, empty or
+        malformed bodies, wrong field types, missing/blank fields, and NUL
+        characters return 400 VALIDATION_ERROR with safe details keyed by title,
+        content, body, or contentType without echoing input values. Unknown
+        fields (including id and user_id) are ignored and cannot override
+        server-generated identity or ownership, which always come from the
+        session. Returns 201 with the persisted Note.
       security:
         - cookieAuth: []
       requestBody:
@@ -287,9 +322,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/NoteResponse'
         "400":
-          $ref: '#/components/responses/NoteValidationError'
+          $ref: '#/components/responses/BadRequest'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "500":
           $ref: '#/components/responses/InternalServerError'
   /notes/{id}:
@@ -298,19 +333,21 @@ paths:
       summary: Get one of the authenticated user's notes
       description: >-
         Protected endpoint. Requires the HttpOnly session cookie issued by
-        login. Looks up the note by both the path id and the session user id.
-        A note owned by the session user returns 200 with the Note. A note that
-        does not exist, belongs to another user, or has an invalid path id all
-        return the identical 404 NOT_FOUND response with message "Note not
-        found" and no details or note data. The failure shape is identical for
-        GET, PUT, PATCH, and DELETE.
+        login. The path id must be a positive decimal integer; a malformed id
+        (non-digit, zero, negative, overflow) returns 400 VALIDATION_ERROR with
+        details.id uniformly for GET, PUT, PATCH, and DELETE. Looks up the note
+        by both the path id and the session user id. A note owned by the
+        session user returns 200 with the Note. A valid id for a note that does
+        not exist or belongs to another user returns the identical opaque 404
+        NOT_FOUND response with message "Data tidak ditemukan." and no details
+        or note data, so missing and foreign notes are indistinguishable.
       security:
         - cookieAuth: []
       parameters:
         - name: id
           in: path
           required: true
-          description: Note identifier encoded as a decimal string.
+          description: Positive note identifier encoded as a decimal string.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -324,10 +361,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "404":
-          $ref: '#/components/responses/NoteNotFound'
+          $ref: '#/components/responses/NotFound'
         "500":
           $ref: '#/components/responses/InternalServerError'
     put:
@@ -335,18 +374,22 @@ paths:
       summary: Replace one of the authenticated user's notes
       description: >-
         Protected endpoint. Full replacement of title and content for a note
-        owned by the session user. Payload validation follows the same rules as
-        create and runs before lookup or mutation. Ownership and id cannot be
-        changed by the payload; unknown fields (including id and user_id) are
-        ignored. A missing note, another user's note, or an invalid path id all
-        return the identical 404 NOT_FOUND response and modify nothing.
+        owned by the session user. The path id format is validated first: a
+        malformed id returns 400 VALIDATION_ERROR with details.id even when the
+        payload is also invalid. Then the JSON payload is strictly validated
+        (Content-Type application/json, single object body limited to 16 KiB)
+        before any lookup or mutation. Ownership and id cannot be changed by the
+        payload; unknown fields (including id and user_id) are ignored. A valid
+        id for a missing note or another user's note returns the identical
+        opaque 404 NOT_FOUND response with message "Data tidak ditemukan." and
+        modifies nothing.
       security:
         - cookieAuth: []
       parameters:
         - name: id
           in: path
           required: true
-          description: Note identifier encoded as a decimal string.
+          description: Positive note identifier encoded as a decimal string.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -369,11 +412,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/NoteResponse'
         "400":
-          $ref: '#/components/responses/NoteValidationError'
+          $ref: '#/components/responses/BadRequest'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "404":
-          $ref: '#/components/responses/NoteNotFound'
+          $ref: '#/components/responses/NotFound'
         "500":
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -382,18 +425,22 @@ paths:
       description: >-
         Protected endpoint. Supports the same full replacement semantics,
         validation, ownership lookup, and response shape as PUT for a note
-        owned by the session user. Payload validation follows the same rules as
-        create and runs before lookup or mutation. Ownership and id cannot be
-        changed by the payload; unknown fields (including id and user_id) are
-        ignored. A missing note, another user's note, or an invalid path id all
-        return the identical 404 NOT_FOUND response and modify nothing.
+        owned by the session user. The path id format is validated first: a
+        malformed id returns 400 VALIDATION_ERROR with details.id even when the
+        payload is also invalid. Then the JSON payload is strictly validated
+        (Content-Type application/json, single object body limited to 16 KiB)
+        before any lookup or mutation. Ownership and id cannot be changed by the
+        payload; unknown fields (including id and user_id) are ignored. A valid
+        id for a missing note or another user's note returns the identical
+        opaque 404 NOT_FOUND response with message "Data tidak ditemukan." and
+        modifies nothing.
       security:
         - cookieAuth: []
       parameters:
         - name: id
           in: path
           required: true
-          description: Note identifier encoded as a decimal string.
+          description: Positive note identifier encoded as a decimal string.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -416,29 +463,31 @@ paths:
               schema:
                 $ref: '#/components/schemas/NoteResponse'
         "400":
-          $ref: '#/components/responses/NoteValidationError'
+          $ref: '#/components/responses/BadRequest'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "404":
-          $ref: '#/components/responses/NoteNotFound'
+          $ref: '#/components/responses/NotFound'
         "500":
           $ref: '#/components/responses/InternalServerError'
     delete:
       operationId: deleteNote
       summary: Delete one of the authenticated user's notes
       description: >-
-        Protected endpoint. Deletes the note identified by both the path id and
-        the session user id and returns 200 with data.id only. A missing note,
-        another user's note, or an invalid path id all return the identical 404
-        NOT_FOUND response and delete nothing. After deletion, GET, PUT, and
-        DELETE for the same id return 404.
+        Protected endpoint. The path id format is validated first: a malformed
+        id returns 400 VALIDATION_ERROR with details.id. Deletes the note
+        identified by both the path id and the session user id and returns 200
+        with data.id only. A valid id for a missing note or another user's note
+        returns the identical opaque 404 NOT_FOUND response with message "Data
+        tidak ditemukan." and deletes nothing. After deletion, GET, PUT, PATCH,
+        and DELETE for the same id return that same 404.
       security:
         - cookieAuth: []
       parameters:
         - name: id
           in: path
           required: true
-          description: Note identifier encoded as a decimal string.
+          description: Positive note identifier encoded as a decimal string.
           schema:
             type: string
             pattern: '^[0-9]+$'
@@ -454,10 +503,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NoteDeleteResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "401":
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/Unauthenticated'
         "404":
-          $ref: '#/components/responses/NoteNotFound'
+          $ref: '#/components/responses/NotFound'
         "500":
           $ref: '#/components/responses/InternalServerError'
 components:
@@ -471,7 +522,7 @@ components:
         cookie. PostgreSQL stores only the SHA-256 digest of the token.
   headers:
     CacheControlNoStore:
-      description: Authentication responses must not be cached.
+      description: Authentication and note responses must not be cached.
       schema:
         type: string
         enum: [no-store]
@@ -494,53 +545,66 @@ components:
       schema:
         type: string
   schemas:
-    ErrorDetail:
+    ErrorDetails:
       type: object
-      description: One validation failure. Raw input values are never echoed.
-      required: [field, code, message]
-      properties:
-        field:
-          type: string
-          description: Name of the invalid request field or "body" for malformed request bodies.
-        code:
-          type: string
-          description: >-
-            Stable validation detail code (for example required, invalid_email,
-            min_length, max_length, invalid_json, invalid_type, invalid_value,
-            unknown_field).
-        message:
-          type: string
-          description: Human-readable validation failure message.
+      description: >-
+        Safe per-field validation messages. Keys are field names such as email,
+        password, title, content, q, id, body, or contentType. Values are
+        human-readable messages that never echo raw input values or internal
+        details. Present only for 400 VALIDATION_ERROR responses.
+      additionalProperties:
+        type: string
     ErrorBody:
       type: object
-      required: [code, message, requestId]
+      additionalProperties: false
+      required: [code, message]
       properties:
         code:
           type: string
+          enum:
+            - VALIDATION_ERROR
+            - UNAUTHENTICATED
+            - INVALID_CREDENTIALS
+            - NOT_FOUND
+            - EMAIL_ALREADY_EXISTS
+            - INTERNAL_ERROR
+            - method_not_allowed
           description: >-
-            Stable machine-readable error code (for example VALIDATION_ERROR,
-            INVALID_CREDENTIALS, UNAUTHENTICATED, NOT_FOUND,
-            EMAIL_ALREADY_EXISTS, INTERNAL_ERROR).
+            Stable machine-readable error code. 400 uses VALIDATION_ERROR, 401
+            uses UNAUTHENTICATED for protected endpoints or INVALID_CREDENTIALS
+            for login, 404 uses NOT_FOUND, 409 uses EMAIL_ALREADY_EXISTS, 405
+            uses method_not_allowed, and 500 uses INTERNAL_ERROR.
         message:
           type: string
-          description: Human-readable error message.
+          minLength: 1
+          description: >-
+            Canonical safe message: "Input tidak valid." (400),
+            "Sesi tidak valid atau telah berakhir." (401 UNAUTHENTICATED),
+            "Email atau password salah." (401 INVALID_CREDENTIALS),
+            "Data tidak ditemukan." (404), "Email sudah terdaftar." (409),
+            "Internal server error." (500), or "Method not allowed." (405).
         details:
-          type: array
-          description: Validation details. Present only for validation errors (400).
-          items:
-            $ref: '#/components/schemas/ErrorDetail'
+          $ref: '#/components/schemas/ErrorDetails'
         requestId:
           type: string
           minLength: 1
-          description: Server-generated request identifier. Matches the X-Request-ID response header.
-    ErrorEnvelope:
+          description: >-
+            Server-generated request identifier matching the X-Request-ID
+            response header. When the request ID middleware is active it is
+            always present; the error writer also generates one when called
+            outside the middleware.
+    ErrorResponse:
       type: object
+      description: >-
+        Canonical error envelope. The top-level object has exactly one property:
+        error. Internal causes such as SQL, stack traces, file paths, and raw
+        exceptions are logged on the server with requestId and never included
+        in this body.
+      additionalProperties: false
       required: [error]
       properties:
         error:
           $ref: '#/components/schemas/ErrorBody'
-    ErrorResponse:
-      $ref: '#/components/schemas/ErrorEnvelope'
     ResponseMeta:
       type: object
       required: [requestId]
@@ -660,10 +724,12 @@ components:
     NoteWriteRequest:
       type: object
       description: >-
-        Note write payload. The body must be exactly one JSON object. Unknown
-        properties such as id and user_id are ignored; identity and ownership
-        always come from the session. NUL characters (U+0000) are rejected
-        with 400 VALIDATION_ERROR.
+        Note write payload. Content-Type must be application/json (charset
+        parameter allowed) and the body must be exactly one JSON object limited
+        to 16 KiB. Unknown properties such as id and user_id are ignored;
+        identity and ownership always come from the session. NUL characters
+        (U+0000) are rejected with 400 VALIDATION_ERROR details for the
+        affected field.
       required: [title, content]
       additionalProperties: true
       properties:
@@ -721,10 +787,14 @@ components:
   responses:
     BadRequest:
       description: >-
-        Validation failed (400 VALIDATION_ERROR). Covers malformed or oversized
-        JSON, wrong field types, unknown fields, missing required fields, and
-        invalid email or password bounds. The details array lists validation
-        errors per field without echoing input values.
+        Validation failed (400 VALIDATION_ERROR). Used for wrong or missing
+        Content-Type, empty or malformed JSON, non-object or trailing JSON,
+        wrong field types, unknown fields (auth), missing or invalid fields,
+        malformed note id format, and invalid search q. details is a non-empty
+        map of field names to safe messages (email, password, title, content, q,
+        id, body, contentType) and never echoes input values or internal errors.
+        Session validation runs before validation on protected endpoints, so
+        invalid sessions always return 401 instead.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -732,13 +802,43 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
-    NoteValidationError:
+          examples:
+            fieldValidation:
+              summary: Invalid credentials payload
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Input tidak valid.
+                  details:
+                    email: Email tidak valid.
+                    password: Password minimal 8 karakter.
+                  requestId: 0123456789abcdef0123456789abcdef
+            contentType:
+              summary: Unsupported Content-Type
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Input tidak valid.
+                  details:
+                    contentType: Content-Type harus application/json.
+                  requestId: 0123456789abcdef0123456789abcdef
+            invalidNoteID:
+              summary: Invalid note id
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Input tidak valid.
+                  details:
+                    id: ID catatan tidak valid.
+                  requestId: 0123456789abcdef0123456789abcdef
+    Unauthenticated:
       description: >-
-        Note payload validation failed (400 VALIDATION_ERROR). Covers malformed
-        JSON, trailing data, non-object bodies, missing or null title/content,
-        wrong field types, title blank after trimming, and NUL characters. The
-        details array lists field/code/message entries without echoing input
-        values. Invalid payloads never create or modify notes.
+        Authentication required (401 UNAUTHENTICATED). Missing, empty,
+        malformed, oversized, unknown, revoked (logged out), and expired
+        sessions all return the identical envelope with code UNAUTHENTICATED,
+        message "Sesi tidak valid atau telah berakhir.", matching requestId,
+        and no details. The failure shape is identical across all protected
+        auth and note endpoints.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -746,58 +846,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
-    NoteSearchValidationError:
-      description: >-
-        Search query validation failed (400 VALIDATION_ERROR). Returned when q
-        is not valid UTF-8, contains NUL characters, or exceeds 100 Unicode
-        code points after trimming. The details array refers to field "q"
-        without echoing input values. Session validation runs before q
-        validation, so invalid sessions always return 401 instead.
-      headers:
-        Cache-Control:
-          $ref: '#/components/headers/CacheControlNoStore'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    Unauthorized:
-      description: >-
-        Authentication is required (401 UNAUTHENTICATED). Missing, empty,
-        malformed, unknown, revoked, and expired sessions all produce the
-        identical envelope with code UNAUTHENTICATED, message "Authentication
-        required", matching requestId, and no details.
-      headers:
-        Cache-Control:
-          $ref: '#/components/headers/CacheControlNoStore'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
-    NotFound:
-      description: Resource not found (404 NOT_FOUND). A missing resource and a resource owned by another user produce the same status, code, message, and body shape with no details or resource identifiers, preventing information leakage.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
-    NoteNotFound:
-      description: >-
-        Note not found (404 NOT_FOUND). Returned when the note does not exist,
-        belongs to another user, or the path id is not a valid note identifier.
-        All cases produce the identical envelope with code NOT_FOUND, message
-        "Note not found", and no details or note data; only requestId may
-        differ.
-      headers:
-        Cache-Control:
-          $ref: '#/components/headers/CacheControlNoStore'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            unauthenticated:
+              value:
+                error:
+                  code: UNAUTHENTICATED
+                  message: Sesi tidak valid atau telah berakhir.
+                  requestId: 0123456789abcdef0123456789abcdef
     InvalidCredentials:
       description: >-
         Invalid credentials (401 INVALID_CREDENTIALS). Unknown email and wrong
-        password both return the same code and message with no details, no
-        Set-Cookie header, and no new session.
+        password both return the same code and message "Email atau password
+        salah." with no details, no Set-Cookie header, and no new session.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -805,8 +865,20 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
-    Conflict:
-      description: Email is already registered (409 EMAIL_ALREADY_EXISTS). Duplicate checks are case-insensitive and ignore surrounding whitespace.
+          examples:
+            invalidCredentials:
+              value:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: Email atau password salah.
+                  requestId: 0123456789abcdef0123456789abcdef
+    NotFound:
+      description: >-
+        Not found (404 NOT_FOUND). A valid note id that does not exist and a
+        valid note id owned by another user produce the same status, code,
+        message "Data tidak ditemukan.", and body shape with no details or note
+        data; only requestId may differ. Unknown /api/v1 routes also return the
+        same NOT_FOUND envelope with no details or HTML/plain-text body.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -814,14 +886,47 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            notFound:
+              value:
+                error:
+                  code: NOT_FOUND
+                  message: Data tidak ditemukan.
+                  requestId: 0123456789abcdef0123456789abcdef
+    EmailConflict:
+      description: >-
+        Email is already registered (409 EMAIL_ALREADY_EXISTS). Duplicate checks
+        are case-insensitive and ignore surrounding whitespace. The response has
+        code EMAIL_ALREADY_EXISTS, message "Email sudah terdaftar.", no details,
+        and never exposes raw database errors or constraint names.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            emailExists:
+              value:
+                error:
+                  code: EMAIL_ALREADY_EXISTS
+                  message: Email sudah terdaftar.
+                  requestId: 0123456789abcdef0123456789abcdef
     MethodNotAllowed:
-      description: Method not allowed (405 method_not_allowed) from the router fallback.
+      description: >-
+        Method not allowed (405 method_not_allowed) from the router fallback.
+        Uses the standard JSON error envelope with no details.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
+            $ref: '#/components/schemas/ErrorResponse'
     InternalServerError:
-      description: Generic internal server error (500 INTERNAL_ERROR). The message is intentionally generic and never includes stack traces, SQL, input values, or internal details.
+      description: >-
+        Generic internal server error (500 INTERNAL_ERROR). The message
+        "Internal server error." is intentionally generic. Stack traces, SQL,
+        file paths, raw exceptions, and input values are logged only on the
+        server with requestId and never included in the response body.
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'

@@ -81,14 +81,36 @@ func WithMaxBodyBytes(max int64) DecodeOption {
 type APIError struct {
 	Status   int
 	Envelope ErrorEnvelope
+	cause    error
 }
 
-// Error implements the error interface for internal plumbing.
+// Error implements the error interface for internal plumbing. Its text is for
+// server-side logs and must never be written directly to a client response.
 func (e *APIError) Error() string {
 	if e == nil {
 		return ""
 	}
+	if e.cause != nil {
+		return fmt.Sprintf("%s (%d): %s: %v", e.Envelope.Error.Code, e.Status, e.Envelope.Error.Message, e.cause)
+	}
 	return fmt.Sprintf("%s (%d): %s", e.Envelope.Error.Code, e.Status, e.Envelope.Error.Message)
+}
+
+// Unwrap exposes the internal cause for errors.Is/errors.As without ever
+// serializing it into a response body.
+func (e *APIError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
+}
+
+// Cause returns the internal cause for server-side logging only.
+func (e *APIError) Cause() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
 }
 
 // DecodeJSON validates the request Content-Type, reads a bounded JSON body, and

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"peo.local/app/internal/apierror"
 	"peo.local/app/internal/auth/session"
-	"peo.local/app/internal/httpapi"
 	"peo.local/app/internal/store"
 )
 
@@ -26,11 +26,11 @@ func RequireSession(sessions ActiveSessionRepository) func(http.Handler) http.Ha
 			w.Header().Set("Cache-Control", "no-store")
 			token, ok := sessionTokenFromRequest(r)
 			if !ok {
-				httpapi.WriteError(w, r, httpapi.Unauthenticated())
+				apierror.WriteError(w, r, apierror.UnauthenticatedError())
 				return
 			}
 			if sessions == nil {
-				httpapi.WriteError(w, r, httpapi.Internal(errors.New("session repository is not configured")))
+				apierror.WriteError(w, r, apierror.InternalError(errors.New("session repository is not configured")))
 				return
 			}
 
@@ -41,10 +41,10 @@ func RequireSession(sessions ActiveSessionRepository) func(http.Handler) http.Ha
 			)
 			if err != nil {
 				if errors.Is(err, store.ErrSessionNotFound) {
-					httpapi.WriteError(w, r, httpapi.Unauthenticated())
+					apierror.WriteError(w, r, apierror.UnauthenticatedError())
 					return
 				}
-				httpapi.WriteError(w, r, httpapi.Internal(err))
+				apierror.WriteError(w, r, apierror.InternalError(err))
 				return
 			}
 
