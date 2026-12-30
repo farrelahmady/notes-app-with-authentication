@@ -181,119 +181,125 @@ func TestNotesIDORCrossUserMatrixHarnessIntegration(t *testing.T) {
 	}
 
 	// List: A receives only A's notes and exact A count; B still sees B1.
-	listAResp := h.UserA.Client.Do(t, http.MethodGet, "/api/v1/notes", "")
-	listAData, _ := notesContractAssertSuccess(t, listAResp, http.StatusOK)
-	listABody := string(listAResp.Body)
-	for _, forbidden := range []string{
-		b1.Title,
-		b1.Content,
-		tokenBTitle,
-		tokenBContent,
-		h.UserB.Email,
-		strconv.Quote(b1.IDString),
-	} {
-		if strings.Contains(listABody, forbidden) {
-			t.Fatalf("user A list leaked %q: %s", forbidden, listABody)
+	t.Run("list", func(t *testing.T) {
+		listAResp := h.UserA.Client.Do(t, http.MethodGet, "/api/v1/notes", "")
+		listAData, _ := notesContractAssertSuccess(t, listAResp, http.StatusOK)
+		listABody := string(listAResp.Body)
+		for _, forbidden := range []string{
+			b1.Title,
+			b1.Content,
+			tokenBTitle,
+			tokenBContent,
+			h.UserB.Email,
+			strconv.Quote(b1.IDString),
+		} {
+			if strings.Contains(listABody, forbidden) {
+				t.Fatalf("user A list leaked %q: %s", forbidden, listABody)
+			}
 		}
-	}
-	listA := notesContractDecodeList(t, listAData)
-	if len(listA) != countABefore {
-		t.Fatalf("user A list len = %d, want %d: %+v", len(listA), countABefore, listA)
-	}
-	seenA := make(map[string]bool, len(listA))
-	for _, item := range listA {
-		if item.UserID != h.UserA.IDString {
-			t.Fatalf("user A list item user_id = %q, want %q: %+v", item.UserID, h.UserA.IDString, item)
+		listA := notesContractDecodeList(t, listAData)
+		if len(listA) != countABefore {
+			t.Fatalf("user A list len = %d, want %d: %+v", len(listA), countABefore, listA)
 		}
-		if item.ID == b1.IDString || item.Title == b1.Title || item.Content == b1.Content {
-			t.Fatalf("user A list leaked user B note: %+v", item)
+		seenA := make(map[string]bool, len(listA))
+		for _, item := range listA {
+			if item.UserID != h.UserA.IDString {
+				t.Fatalf("user A list item user_id = %q, want %q: %+v", item.UserID, h.UserA.IDString, item)
+			}
+			if item.ID == b1.IDString || item.Title == b1.Title || item.Content == b1.Content {
+				t.Fatalf("user A list leaked user B note: %+v", item)
+			}
+			seenA[item.ID] = true
 		}
-		seenA[item.ID] = true
-	}
-	for _, want := range []string{h.NoteA.IDString, a1.IDString, a2.IDString} {
-		if !seenA[want] {
-			t.Fatalf("user A list missing note %s: %+v", want, listA)
+		for _, want := range []string{h.NoteA.IDString, a1.IDString, a2.IDString} {
+			if !seenA[want] {
+				t.Fatalf("user A list missing note %s: %+v", want, listA)
+			}
 		}
-	}
-	if len(seenA) != countABefore {
-		t.Fatalf("user A list unique ids = %d, want %d", len(seenA), countABefore)
-	}
+		if len(seenA) != countABefore {
+			t.Fatalf("user A list unique ids = %d, want %d", len(seenA), countABefore)
+		}
 
-	listBResp := h.UserB.Client.Do(t, http.MethodGet, "/api/v1/notes", "")
-	listBData, _ := notesContractAssertSuccess(t, listBResp, http.StatusOK)
-	listB := notesContractDecodeList(t, listBData)
-	if len(listB) != countBBefore {
-		t.Fatalf("user B list len = %d, want %d: %+v", len(listB), countBBefore, listB)
-	}
-	seenB := make(map[string]bool, len(listB))
-	for _, item := range listB {
-		if item.UserID != h.UserB.IDString {
-			t.Fatalf("user B list item user_id = %q, want %q: %+v", item.UserID, h.UserB.IDString, item)
+		listBResp := h.UserB.Client.Do(t, http.MethodGet, "/api/v1/notes", "")
+		listBData, _ := notesContractAssertSuccess(t, listBResp, http.StatusOK)
+		listB := notesContractDecodeList(t, listBData)
+		if len(listB) != countBBefore {
+			t.Fatalf("user B list len = %d, want %d: %+v", len(listB), countBBefore, listB)
 		}
-		if item.ID == a1.IDString || item.ID == a2.IDString || item.ID == h.NoteA.IDString {
-			t.Fatalf("user B list leaked user A note: %+v", item)
+		seenB := make(map[string]bool, len(listB))
+		for _, item := range listB {
+			if item.UserID != h.UserB.IDString {
+				t.Fatalf("user B list item user_id = %q, want %q: %+v", item.UserID, h.UserB.IDString, item)
+			}
+			if item.ID == a1.IDString || item.ID == a2.IDString || item.ID == h.NoteA.IDString {
+				t.Fatalf("user B list leaked user A note: %+v", item)
+			}
+			seenB[item.ID] = true
 		}
-		seenB[item.ID] = true
-	}
-	if !seenB[b1.IDString] || !seenB[h.NoteB.IDString] {
-		t.Fatalf("user B list = %+v, want B1 and seeded note", listB)
-	}
+		if !seenB[b1.IDString] || !seenB[h.NoteB.IDString] {
+			t.Fatalf("user B list = %+v, want B1 and seeded note", listB)
+		}
+		idorAssertB1Intact(t, h, b1, noteB1Before, countBBefore)
+	})
 
 	// Search: A cannot find B1 by title token, content token, or shared keyword;
 	// shared keyword returns only A's matching note even though B1 also matches.
-	searchForbidden := []string{
-		b1.Title,
-		b1.Content,
-		tokenBTitle,
-		tokenBContent,
-		h.UserB.Email,
-		strconv.Quote(b1.IDString),
-	}
-	for _, tc := range []struct {
-		name string
-		q    string
-		want []string
-	}{
-		{name: "B1 title token", q: tokenBTitle, want: nil},
-		{name: "B1 content token", q: tokenBContent, want: nil},
-		{name: "shared keyword mixed match", q: sharedKeyword, want: []string{a1.IDString}},
-	} {
-		t.Run("search "+tc.name, func(t *testing.T) {
-			list := idorSearchNotes(t, h.UserA.Client, tc.q, searchForbidden...)
-			if len(list) != len(tc.want) {
-				t.Fatalf("user A search q=%q len = %d, want %d: %+v", tc.q, len(list), len(tc.want), list)
-			}
-			for i, wantID := range tc.want {
-				if list[i].ID != wantID {
-					t.Fatalf("user A search q=%q[%d].id = %q, want %q", tc.q, i, list[i].ID, wantID)
+	t.Run("search", func(t *testing.T) {
+		searchForbidden := []string{
+			b1.Title,
+			b1.Content,
+			tokenBTitle,
+			tokenBContent,
+			h.UserB.Email,
+			strconv.Quote(b1.IDString),
+		}
+		for _, tc := range []struct {
+			name string
+			q    string
+			want []string
+		}{
+			{name: "B1 title token", q: tokenBTitle, want: nil},
+			{name: "B1 content token", q: tokenBContent, want: nil},
+			{name: "shared keyword mixed match", q: sharedKeyword, want: []string{a1.IDString}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				list := idorSearchNotes(t, h.UserA.Client, tc.q, searchForbidden...)
+				if len(list) != len(tc.want) {
+					t.Fatalf("user A search q=%q len = %d, want %d: %+v", tc.q, len(list), len(tc.want), list)
 				}
-			}
-			for _, item := range list {
-				if item.UserID != h.UserA.IDString {
-					t.Fatalf("user A search q=%q item user_id = %q, want %q", tc.q, item.UserID, h.UserA.IDString)
+				for i, wantID := range tc.want {
+					if list[i].ID != wantID {
+						t.Fatalf("user A search q=%q[%d].id = %q, want %q", tc.q, i, list[i].ID, wantID)
+					}
 				}
-				if item.ID == b1.IDString || item.Title == b1.Title || item.Content == b1.Content {
-					t.Fatalf("user A search q=%q leaked user B note: %+v", tc.q, item)
+				for _, item := range list {
+					if item.UserID != h.UserA.IDString {
+						t.Fatalf("user A search q=%q item user_id = %q, want %q", tc.q, item.UserID, h.UserA.IDString)
+					}
+					if item.ID == b1.IDString || item.Title == b1.Title || item.Content == b1.Content {
+						t.Fatalf("user A search q=%q leaked user B note: %+v", tc.q, item)
+					}
 				}
-			}
-		})
-	}
-	// Sanity check that B still finds only its own matching note with the same
-	// shared keyword.
-	listBShared := idorSearchNotes(
-		t,
-		h.UserB.Client,
-		sharedKeyword,
-		a1.Title,
-		a1.Content,
-		tokenA1,
-		tokenA2,
-		h.UserA.Email,
-		strconv.Quote(a1.IDString),
-	)
-	if len(listBShared) != 1 || listBShared[0].ID != b1.IDString || listBShared[0].UserID != h.UserB.IDString {
-		t.Fatalf("user B shared search = %+v, want only B1 %s", listBShared, b1.IDString)
-	}
+			})
+		}
+		// Sanity check that B still finds only its own matching note with the
+		// same shared keyword.
+		listBShared := idorSearchNotes(
+			t,
+			h.UserB.Client,
+			sharedKeyword,
+			a1.Title,
+			a1.Content,
+			tokenA1,
+			tokenA2,
+			h.UserA.Email,
+			strconv.Quote(a1.IDString),
+		)
+		if len(listBShared) != 1 || listBShared[0].ID != b1.IDString || listBShared[0].UserID != h.UserB.IDString {
+			t.Fatalf("user B shared search = %+v, want only B1 %s", listBShared, b1.IDString)
+		}
+		idorAssertB1Intact(t, h, b1, noteB1Before, countBBefore)
+	})
 
 	// Detail, update, and delete: A's attempts against B1 return the exact same
 	// opaque 404 envelope as A's requests for a nonexistent valid note id. After
@@ -319,7 +325,7 @@ func TestNotesIDORCrossUserMatrixHarnessIntegration(t *testing.T) {
 	}
 	var baseline notesContractNotFoundSnapshot
 	haveBaseline := false
-	compareNotFound := func(label string, resp *integrationResponse) {
+	compareNotFound := func(t *testing.T, label string, resp *integrationResponse) {
 		t.Helper()
 		snapshot := notesContractAssertNotFound(t, resp, notFoundForbidden...)
 		if !haveBaseline {
@@ -334,16 +340,16 @@ func TestNotesIDORCrossUserMatrixHarnessIntegration(t *testing.T) {
 
 	// Detail attempt and post-attempt verification.
 	t.Run("detail", func(t *testing.T) {
-		compareNotFound("GET missing id by A", h.UserA.Client.Do(t, http.MethodGet, missingTarget, ""))
-		compareNotFound("GET foreign B1 by A", h.UserA.Client.Do(t, http.MethodGet, b1Target, ""))
+		compareNotFound(t, "GET missing id by A", h.UserA.Client.Do(t, http.MethodGet, missingTarget, ""))
+		compareNotFound(t, "GET foreign B1 by A", h.UserA.Client.Do(t, http.MethodGet, b1Target, ""))
 		idorAssertB1Intact(t, h, b1, noteB1Before, countBBefore)
 	})
 
 	// Update attempt and post-attempt verification.
 	t.Run("update", func(t *testing.T) {
 		payload := map[string]string{"title": attackTitle, "content": attackContent}
-		compareNotFound("PUT missing id by A", h.UserA.Client.DoJSON(t, http.MethodPut, missingTarget, payload))
-		compareNotFound("PUT foreign B1 by A", h.UserA.Client.DoJSON(t, http.MethodPut, b1Target, payload))
+		compareNotFound(t, "PUT missing id by A", h.UserA.Client.DoJSON(t, http.MethodPut, missingTarget, payload))
+		compareNotFound(t, "PUT foreign B1 by A", h.UserA.Client.DoJSON(t, http.MethodPut, b1Target, payload))
 		idorAssertB1Intact(t, h, b1, noteB1Before, countBBefore)
 
 		var attackRows int
@@ -362,8 +368,8 @@ func TestNotesIDORCrossUserMatrixHarnessIntegration(t *testing.T) {
 
 	// Delete attempt and post-attempt verification.
 	t.Run("delete", func(t *testing.T) {
-		compareNotFound("DELETE missing id by A", h.UserA.Client.Do(t, http.MethodDelete, missingTarget, ""))
-		compareNotFound("DELETE foreign B1 by A", h.UserA.Client.Do(t, http.MethodDelete, b1Target, ""))
+		compareNotFound(t, "DELETE missing id by A", h.UserA.Client.Do(t, http.MethodDelete, missingTarget, ""))
+		compareNotFound(t, "DELETE foreign B1 by A", h.UserA.Client.Do(t, http.MethodDelete, b1Target, ""))
 		idorAssertB1Intact(t, h, b1, noteB1Before, countBBefore)
 	})
 
@@ -372,6 +378,22 @@ func TestNotesIDORCrossUserMatrixHarnessIntegration(t *testing.T) {
 	}
 
 	// Final sanity check: after every cross-user attempt, B still reads B1 with
-	// its initial values and the row is still owned by B.
+	// its initial values through detail and list, and the row is still owned by B.
 	idorAssertB1Intact(t, h, b1, noteB1Before, countBBefore)
+	listBResp := h.UserB.Client.Do(t, http.MethodGet, "/api/v1/notes", "")
+	listBData, _ := notesContractAssertSuccess(t, listBResp, http.StatusOK)
+	listB := notesContractDecodeList(t, listBData)
+	if len(listB) != countBBefore {
+		t.Fatalf("user B final list len = %d, want %d: %+v", len(listB), countBBefore, listB)
+	}
+	foundB1 := false
+	for _, item := range listB {
+		if item.ID == b1.IDString && item.UserID == h.UserB.IDString &&
+			item.Title == b1.Title && item.Content == b1.Content {
+			foundB1 = true
+		}
+	}
+	if !foundB1 {
+		t.Fatalf("user B final list = %+v, want intact B1 %s", listB, b1.IDString)
+	}
 }
