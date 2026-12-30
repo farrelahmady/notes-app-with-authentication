@@ -27,3 +27,82 @@ paths:
                     properties:
                       requestId:
                         type: string
+                        minLength: 1
+components:
+  schemas:
+    ErrorDetail:
+      type: object
+      description: One validation failure. Raw input values are never echoed.
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          description: Name of the invalid request field.
+        code:
+          type: string
+          description: Stable validation detail code (for example required, invalid_email, min_length, max_length).
+        message:
+          type: string
+          description: Human-readable validation failure message.
+    ErrorBody:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable error code.
+        message:
+          type: string
+          description: Human-readable error message.
+        details:
+          type: array
+          description: Validation details. Present only for validation errors (400).
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+        requestId:
+          type: string
+          minLength: 1
+          description: Server-generated request identifier. Matches the X-Request-ID response header.
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'
+  responses:
+    BadRequest:
+      description: Validation failed (400 validation_error). The details array lists validation errors per field without echoing input values.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Authentication is required (401 unauthenticated). Missing and invalid sessions produce the same response.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: Resource not found (404 not_found). A missing resource and a resource owned by another user produce the same status, code, message, and body shape with no details or resource identifiers, preventing information leakage.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: Email is already registered (409 conflict).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    MethodNotAllowed:
+      description: Method not allowed (405 method_not_allowed) from the router fallback.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    InternalServerError:
+      description: Generic internal server error (500 internal_error). The message is intentionally generic and never includes stack traces, SQL, input values, or internal details.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'

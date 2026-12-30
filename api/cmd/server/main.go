@@ -5,19 +5,19 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/go-chi/chi/v5"
+	"peo.local/app/internal/httpapi"
 )
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"data": map[string]any{"status": "ok"},
-		"meta": map[string]any{"requestId": r.Header.Get("X-Request-ID")},
+		"meta": map[string]any{"requestId": httpapi.RequestIDFromContext(r.Context())},
 	})
 }
 
 func main() {
-	r := chi.NewRouter()
+	r := httpapi.NewRouter()
 	r.Get("/api/v1/health", healthHandler)
 	port := os.Getenv("API_PORT")
 	if port == "" {
