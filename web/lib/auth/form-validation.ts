@@ -10,6 +10,8 @@ export const AUTH_MESSAGES = {
     "Data yang Anda masukkan belum valid. Periksa kembali isian formulir.",
   emailTaken: "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
   registrationFailed: "Pendaftaran gagal. Silakan coba lagi.",
+  invalidCredentials: "Email atau kata sandi salah. Silakan coba lagi.",
+  loginFailed: "Gagal masuk. Silakan coba lagi.",
 } as const;
 
 export interface AuthFormValues {
@@ -59,6 +61,10 @@ export function validateRegisterFields(values: Partial<AuthFormValues>): AuthFie
     errors.password = passwordError;
   }
   return errors;
+}
+
+export function validateLoginFields(values: Partial<AuthFormValues>): AuthFieldErrors {
+  return validateRegisterFields(values);
 }
 
 export function hasFieldErrors(errors: AuthFieldErrors): boolean {

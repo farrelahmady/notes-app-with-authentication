@@ -140,3 +140,20 @@ export function buildLoginUrl(
   const query = params.toString();
   return query ? `${LOGIN_PATH}?${query}` : LOGIN_PATH;
 }
+
+export function buildRegisterUrl(
+  options: {
+    next?: string | null;
+  } = {},
+): string {
+  const params = new URLSearchParams();
+  if (
+    options.next !== undefined &&
+    options.next !== null &&
+    options.next.length > 0
+  ) {
+    params.set("next", sanitizeNextPath(options.next));
+  }
+  const query = params.toString();
+  return query ? `${REGISTER_PATH}?${query}` : REGISTER_PATH;
+}
