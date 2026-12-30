@@ -5,11 +5,14 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { useSearchParams } from "next/navigation";
 import { listNotes } from "../../lib/api/notes.ts";
 import {
   createNotesController,
   type NotesController,
 } from "../../lib/notes/notes-controller.ts";
+import { subscribeNotesListInvalidated } from "../../lib/notes/notes-revalidation.ts";
+import { normalizeSearchQuery } from "../../lib/notes/search.ts";
 import { useSession } from "../auth/SessionProvider.tsx";
 import { NotesPageHeader } from "./NotesPageHeader.tsx";
 import { NotesResultsRegion } from "./NotesResultsRegion.tsx";
@@ -22,6 +25,7 @@ import { NotesSearchForm } from "./NotesSearchForm.tsx";
  */
 export function NotesPageContent() {
   const { user, getSignal } = useSession();
+  const searchParams = useSearchParams();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const getSignalRef = useRef(getSignal);
   getSignalRef.current = getSignal;
@@ -40,16 +44,23 @@ export function NotesPageContent() {
     controller.getState,
   );
   const userId = user?.id ?? null;
+  const urlQuery = normalizeSearchQuery(searchParams?.get("q") ?? "");
 
   useEffect(() => {
     if (!userId) {
       return;
     }
-    void controller.activateUser(userId);
+    void controller.activateUser(userId, urlQuery);
     return () => {
       controller.deactivateUser();
     };
-  }, [controller, userId]);
+  }, [controller, userId, urlQuery]);
+
+  useEffect(() => {
+    return subscribeNotesListInvalidated(() => {
+      void controller.refresh();
+    });
+  }, [controller]);
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">

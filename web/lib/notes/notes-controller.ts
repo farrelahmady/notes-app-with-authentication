@@ -26,12 +26,13 @@ export interface NotesControllerOptions {
 export interface NotesController {
   getState: () => NotesState;
   subscribe: (listener: () => void) => () => void;
-  activateUser: (userId: string) => Promise<void>;
+  activateUser: (userId: string, initialQuery?: string | null) => Promise<void>;
   deactivateUser: () => void;
   setInput: (value: string) => void;
   submitSearch: (rawInput: string) => Promise<void>;
   clearSearch: () => Promise<void>;
   retry: () => Promise<void>;
+  refresh: () => Promise<void>;
 }
 
 /**
@@ -153,12 +154,23 @@ export function createNotesController(
     }
   };
 
-  const activateUser = async (userId: string): Promise<void> => {
+  const activateUser = async (
+    userId: string,
+    initialQuery?: string | null,
+  ): Promise<void> => {
     activeUserId = userId;
     sequence += 1;
     abortInFlight();
     dispatch({ type: "RESET", userId });
-    await performLoad(null);
+    const normalizedQuery = normalizeSearchQuery(initialQuery);
+    const query =
+      normalizedQuery.length > 0 && validateSearchQuery(normalizedQuery) === null
+        ? normalizedQuery
+        : null;
+    if (query) {
+      dispatch({ type: "SET_INPUT", value: query });
+    }
+    await performLoad(query, query ?? undefined);
   };
 
   const deactivateUser = () => {
@@ -207,6 +219,17 @@ export function createNotesController(
     await performLoad(state.lastQuery);
   };
 
+  const refresh = async (): Promise<void> => {
+    if (
+      !activeUserId ||
+      state.phase === "guard-check" ||
+      state.phase === "unauthorized"
+    ) {
+      return;
+    }
+    await performLoad(state.activeQuery, state.input);
+  };
+
   return {
     getState: () => state,
     subscribe: (listener) => {
@@ -221,5 +244,6 @@ export function createNotesController(
     submitSearch,
     clearSearch,
     retry,
+    refresh,
   };
 }
