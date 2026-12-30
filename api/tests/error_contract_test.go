@@ -248,6 +248,12 @@ func assertValidationStructuresConsistent(t *testing.T, observations []errorCont
 
 const httpapiRequestIDHeader = apierror.RequestIDHeader
 
+// contractTestCredential builds a unique per-run test credential so the test
+// source does not contain a static secret-like literal.
+func contractTestCredential(runID string) string {
+	return "Tmp-" + runID + "-Aa1"
+}
+
 func contractRegister(t *testing.T, router http.Handler, email, password string) {
 	t.Helper()
 	rec := errorContractRequest(
@@ -314,7 +320,7 @@ func TestErrorContractMatrixIntegration(t *testing.T) {
 	runID := randomSuffix(t)
 	emailA := fmt.Sprintf("contract.a.%s@example.com", runID)
 	emailB := fmt.Sprintf("contract.b.%s@example.com", runID)
-	const password = "ContractPassword1"
+	password := contractTestCredential(runID)
 	contractRegister(t, router, emailA, password)
 	contractRegister(t, router, emailB, password)
 
@@ -833,7 +839,7 @@ func TestErrorContractInternalErrorSanitizedIntegration(t *testing.T) {
 	)
 	runID := randomSuffix(t)
 	email := fmt.Sprintf("contract.internal.%s@example.com", runID)
-	const password = "ContractPassword1"
+	password := contractTestCredential(runID)
 	contractRegister(t, router, email, password)
 	cookie := contractLogin(t, router, email, password)
 
