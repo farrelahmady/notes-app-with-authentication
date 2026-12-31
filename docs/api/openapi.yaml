@@ -328,13 +328,15 @@ paths:
         Protected endpoint. Requires the HttpOnly session cookie issued by
         login. The request must have Content-Type application/json (charset
         parameter allowed) and a single JSON object body limited to 16 KiB with
-        title and content. Title is required, trimmed, and must be non-empty
-        after trimming; content is required and may be empty but is not trimmed.
-        NUL characters are rejected. Wrong or missing Content-Type, empty or
-        malformed bodies, wrong field types, missing/blank fields, and NUL
-        characters return 400 VALIDATION_ERROR with safe details keyed by title,
-        content, body, or contentType without echoing input values. Unknown
-        fields (including id and user_id) are ignored and cannot override
+        top-level keys exactly "title" and "content" (exact lowercase). Title
+        is required, trimmed, and must be non-empty after trimming; content is
+        required and may be empty but is not trimmed. NUL characters are
+        rejected. Wrong or missing Content-Type, empty or malformed bodies,
+        wrong field types, case-mismatched top-level keys such as "Title" or
+        "CONTENT", missing/blank fields, and NUL characters return 400
+        VALIDATION_ERROR with safe details keyed by title, content, body, or
+        contentType without echoing input values. Other unknown fields
+        (including id and user_id) are ignored and cannot override
         server-generated identity or ownership, which always come from the
         session. Returns 201 with the persisted Note.
       security:
@@ -426,11 +428,14 @@ paths:
         malformed id returns 400 VALIDATION_ERROR with details.id even when the
         payload is also invalid. Then the JSON payload is strictly validated
         (Content-Type application/json, single object body limited to 16 KiB)
-        before any lookup or mutation. Ownership and id cannot be changed by the
-        payload; unknown fields (including id and user_id) are ignored. A valid
-        id for a missing note or another user's note returns the identical
-        opaque 404 NOT_FOUND response with message "Data tidak ditemukan." and
-        modifies nothing.
+        before any lookup or mutation. The only recognized payload keys are the
+        exact lowercase "title" and "content"; case-mismatched variants such as
+        "Title" or "CONTENT" return 400 VALIDATION_ERROR with details.body and
+        do not mutate the note. Ownership and id cannot be changed by the
+        payload; other unknown fields (including id and user_id) are ignored. A
+        valid id for a missing note or another user's note returns the
+        identical opaque 404 NOT_FOUND response with message "Data tidak
+        ditemukan." and modifies nothing.
       security:
         - cookieAuth: []
       parameters:
@@ -485,11 +490,14 @@ paths:
         malformed id returns 400 VALIDATION_ERROR with details.id even when the
         payload is also invalid. Then the JSON payload is strictly validated
         (Content-Type application/json, single object body limited to 16 KiB)
-        before any lookup or mutation. Ownership and id cannot be changed by the
-        payload; unknown fields (including id and user_id) are ignored. A valid
-        id for a missing note or another user's note returns the identical
-        opaque 404 NOT_FOUND response with message "Data tidak ditemukan." and
-        modifies nothing.
+        before any lookup or mutation. The only recognized payload keys are the
+        exact lowercase "title" and "content"; case-mismatched variants such as
+        "Title" or "CONTENT" return 400 VALIDATION_ERROR with details.body and
+        do not mutate the note. Ownership and id cannot be changed by the
+        payload; other unknown fields (including id and user_id) are ignored. A
+        valid id for a missing note or another user's note returns the
+        identical opaque 404 NOT_FOUND response with message "Data tidak
+        ditemukan." and modifies nothing.
       security:
         - cookieAuth: []
       parameters:
@@ -829,23 +837,30 @@ components:
       description: >-
         Note write payload. Content-Type must be application/json (parameters
         allowed) and the body must be exactly one JSON object limited to 16
-        KiB. Unknown properties such as id and user_id are ignored; identity
-        and ownership always come from the session. NUL characters (U+0000) are
-        rejected with 400 VALIDATION_ERROR details for the affected field. No
-        per-field maximum length is enforced beyond the 16 KiB body limit.
+        KiB. The only recognized field names are the exact lowercase keys
+        "title" and "content"; any top-level key that matches one of them
+        case-insensitively but differs in case (for example "Title", "CONTENT",
+        or mixed case variants) is rejected with 400 VALIDATION_ERROR
+        details.body. Other unknown properties such as id and user_id are
+        ignored; identity and ownership always come from the session. NUL
+        characters (U+0000) are rejected with 400 VALIDATION_ERROR details for
+        the affected field. No per-field maximum length is enforced beyond the
+        16 KiB body limit.
       required: [title, content]
       additionalProperties: true
       properties:
         title:
           type: string
           description: >-
-            Required title. Surrounding whitespace is trimmed before storage
-            and the trimmed title must be non-empty.
+            Required title. The JSON key must be exactly "title" (lowercase).
+            Surrounding whitespace is trimmed before storage and the trimmed
+            title must be non-empty.
         content:
           type: string
           description: >-
-            Required content. May be an empty string and is stored verbatim
-            without trimming.
+            Required content. The JSON key must be exactly "content"
+            (lowercase). May be an empty string and is stored verbatim without
+            trimming.
     NoteResponse:
       type: object
       required: [data, meta]
@@ -895,8 +910,9 @@ components:
         Content-Type, empty, malformed, oversized, non-object, or trailing
         JSON, wrong field types, missing or invalid fields, malformed note id
         format, and invalid search q. Auth endpoints also reject unknown,
-        duplicate, and case-mismatched top-level JSON keys; note write
-        endpoints ignore unknown fields. details is a non-empty map of allowed
+        duplicate, and case-mismatched top-level JSON keys. Note write
+        endpoints ignore unknown fields but reject case-mismatched variants of
+        the known keys title and content. details is a non-empty map of allowed
         field names (email, password, title, content, q, id, body, contentType)
         to safe messages and never echoes input values or internal errors.
         Session validation runs before validation on protected endpoints, so
@@ -938,6 +954,15 @@ components:
                   message: Input tidak valid.
                   details:
                     id: ID catatan tidak valid.
+                  requestId: 0123456789abcdef0123456789abcdef
+            caseMismatchedNoteKey:
+              summary: Case-mismatched note write key
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Input tidak valid.
+                  details:
+                    body: Body permintaan berisi field yang tidak dikenal.
                   requestId: 0123456789abcdef0123456789abcdef
     Unauthenticated:
       description: >-

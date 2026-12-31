@@ -36,7 +36,8 @@ const (
 	// existing strict authentication decoder.
 	RejectUnknownFields UnknownFieldsPolicy = iota
 	// IgnoreUnknownFields ignores unknown fields, matching the existing notes
-	// decoder that intentionally ignores fields such as id and user_id.
+	// decoder that intentionally ignores fields such as id and user_id, while
+	// still rejecting case-mismatched variants of known fields.
 	IgnoreUnknownFields
 )
 
@@ -61,8 +62,9 @@ func WithStrictUnknownFields() DecodeOption {
 	return WithUnknownFieldsPolicy(RejectUnknownFields)
 }
 
-// WithIgnoreUnknownFields ignores unknown fields, preserving the existing notes
-// endpoint behavior.
+// WithIgnoreUnknownFields ignores unknown fields while still rejecting
+// case-mismatched variants of known fields (preserving the notes endpoint
+// behavior for fields such as id and user_id).
 func WithIgnoreUnknownFields() DecodeOption {
 	return WithUnknownFieldsPolicy(IgnoreUnknownFields)
 }
@@ -159,10 +161,8 @@ func DecodeJSON(r *http.Request, dst any, opts ...DecodeOption) *APIError {
 		return validationError(FieldBody, "Body permintaan harus berupa objek JSON.")
 	}
 
-	if cfg.unknownFields == RejectUnknownFields {
-		if keyErr := validateExactJSONObjectKeys(trimmed, dst); keyErr != nil {
-			return keyErr
-		}
+	if keyErr := validateTopLevelJSONObjectKeys(trimmed, dst, cfg.unknownFields); keyErr != nil {
+		return keyErr
 	}
 
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
@@ -218,11 +218,13 @@ func readBoundedBody(body io.Reader, maxBytes int64) (data []byte, exceeded, rea
 	return data, false, false
 }
 
-// validateExactJSONObjectKeys walks the top-level object once to reject
-// duplicate keys, unknown fields, and field names that differ only by case from
-// the struct's JSON tags. encoding/json alone matches field names
-// case-insensitively and silently keeps the last duplicate key.
-func validateExactJSONObjectKeys(body []byte, dst any) *APIError {
+// validateTopLevelJSONObjectKeys walks the top-level object once. In strict
+// mode it rejects duplicate keys, unknown fields, and field names that differ
+// only by case from the struct's JSON tags. In ignore-unknown-fields mode it
+// still ignores unknown fields but rejects case-mismatched variants of known
+// fields, because encoding/json alone matches field names case-insensitively
+// and silently keeps the last duplicate key.
+func validateTopLevelJSONObjectKeys(body []byte, dst any, policy UnknownFieldsPolicy) *APIError {
 	allowed, ok := allowedJSONFieldNames(dst)
 	if !ok {
 		// For non-struct destinations (for example pointers to maps), there is
@@ -250,11 +252,16 @@ func validateExactJSONObjectKeys(body []byte, dst any) *APIError {
 		if !ok {
 			return validationError(FieldBody, "Body permintaan harus berupa objek JSON.")
 		}
-		if _, duplicate := seen[key]; duplicate {
-			return validationError(FieldBody, "Body permintaan tidak boleh berisi field duplikat.")
-		}
-		seen[key] = struct{}{}
-		if _, allowedKey := allowed[key]; !allowedKey {
+		_, isAllowed := allowed[key]
+		if policy == RejectUnknownFields {
+			if _, duplicate := seen[key]; duplicate {
+				return validationError(FieldBody, "Body permintaan tidak boleh berisi field duplikat.")
+			}
+			seen[key] = struct{}{}
+			if !isAllowed {
+				return validationError(FieldBody, "Body permintaan berisi field yang tidak dikenal.")
+			}
+		} else if !isAllowed && isCaseVariantOfAllowedField(key, allowed) {
 			return validationError(FieldBody, "Body permintaan berisi field yang tidak dikenal.")
 		}
 		var value json.RawMessage
@@ -277,6 +284,15 @@ func validateExactJSONObjectKeys(body []byte, dst any) *APIError {
 		return mapDecodeError(err)
 	}
 	return nil
+}
+
+func isCaseVariantOfAllowedField(key string, allowed map[string]struct{}) bool {
+	for name := range allowed {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func allowedJSONFieldNames(dst any) (map[string]struct{}, bool) {

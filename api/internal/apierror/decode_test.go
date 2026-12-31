@@ -222,6 +222,30 @@ func TestDecodeJSONUnknownFieldPolicies(t *testing.T) {
 			t.Fatalf("decoded note = %+v", got)
 		}
 	})
+
+	t.Run("ignore policy rejects case-mismatched known fields", func(t *testing.T) {
+		cases := []struct {
+			name string
+			body string
+		}{
+			{name: "Title capitalized", body: `{"Title":"Judul","content":"Isi"}`},
+			{name: "CONTENT uppercase", body: `{"title":"Judul","CONTENT":"Isi"}`},
+			{name: "mixed case both", body: `{"TiTlE":"Judul","CoNtEnT":"Isi"}`},
+			{name: "mixed case alongside lowercase", body: `{"title":"Judul","content":"Isi","Title":"Lain"}`},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				var got testNote
+				err := DecodeJSON(
+					jsonDecodeRequest(tc.body, "application/json"),
+					&got,
+					WithIgnoreUnknownFields(),
+				)
+				assertValidationAPIError(t, err, FieldBody)
+				assertSafeDetails(t, err, "Judul", "Isi", "Lain")
+			})
+		}
+	})
 }
 
 func TestDecodeJSONBodySizeLimits(t *testing.T) {

@@ -34,12 +34,14 @@ type noteInput struct {
 
 // decodeNoteRequest reads exactly one JSON object from the request body using
 // the centralized apierror decoder with the lenient notes policy. Pointer
-// fields distinguish a missing or null field from an empty string, and unknown
+// fields distinguish a missing or null field from an empty string. Unknown
 // fields (including id and user_id) are ignored so clients cannot attempt mass
-// assignment. Wrong Content-Type, malformed JSON, trailing data, arrays,
-// primitives, null bodies, oversized bodies, wrong field types, blank titles,
-// and NUL characters all produce a 400 VALIDATION_ERROR without touching
-// persistence.
+// assignment, but top-level keys must match the known field names exactly in
+// lowercase: case-mismatched variants such as Title or CONTENT are rejected.
+// Wrong Content-Type, malformed JSON, trailing data, arrays, primitives, null
+// bodies, oversized bodies, case-mismatched known keys, wrong field types,
+// blank titles, and NUL characters all produce a 400 VALIDATION_ERROR without
+// touching persistence.
 func decodeNoteRequest(r *http.Request) (noteInput, *apierror.APIError) {
 	var payload noteRequest
 	if err := apierror.DecodeJSON(

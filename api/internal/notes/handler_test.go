@@ -571,6 +571,9 @@ func TestHandlerCreateValidationErrorsDoNotTouchStore(t *testing.T) {
 		{name: "null content", body: `{"title":"a","content":null}`, wantField: FieldContent},
 		{name: "wrong content type", body: `{"title":"a","content":5}`, wantField: FieldContent},
 		{name: "nul in content", body: `{"title":"a","content":"x\u0000y"}`, wantField: FieldContent},
+		{name: "Title key mismatch", body: `{"Title":"a","content":"b"}`, wantField: FieldBody},
+		{name: "CONTENT key mismatch", body: `{"title":"a","CONTENT":"b"}`, wantField: FieldBody},
+		{name: "mixed case keys", body: `{"TiTlE":"a","CoNtEnT":"b"}`, wantField: FieldBody},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -717,6 +720,9 @@ func TestHandlerUpdateValidatesIDThenPayloadBeforeLookupAndMutation(t *testing.T
 		{name: "invalid id wins over invalid payload", target: "/notes/not-an-id", body: `{"title":"a"}`, wantField: FieldID},
 		{name: "malformed json", target: "/notes/42", body: `{`, wantField: FieldBody},
 		{name: "nul content", target: "/notes/42", body: `{"title":"a","content":"x\u0000y"}`, wantField: FieldContent},
+		{name: "Title key mismatch", target: "/notes/42", body: `{"Title":"a","content":"b"}`, wantField: FieldBody},
+		{name: "CONTENT key mismatch", target: "/notes/42", body: `{"title":"a","CONTENT":"b"}`, wantField: FieldBody},
+		{name: "mixed case keys", target: "/notes/42", body: `{"TiTlE":"a","CoNtEnT":"b"}`, wantField: FieldBody},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
