@@ -394,13 +394,16 @@ paths:
           in: path
           required: true
           description: >-
-            Positive base-10 note identifier (int64) encoded as a decimal
-            string. Leading zeros are accepted and normalized in responses;
-            non-digit, zero, negative, or overflowing values return 400
-            VALIDATION_ERROR details.id.
+            Positive base-10 note identifier (int64) in the range 1 to
+            9223372036854775807. The handler accepts digit-only decimal path
+            strings, including leading zeros (normalized in responses);
+            non-digit, zero, negative, or overflowing values outside int64
+            return 400 VALIDATION_ERROR details.id.
           schema:
-            type: string
-            pattern: '^0*[1-9][0-9]*$'
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 9223372036854775807
       responses:
         "200":
           description: Note owned by the session user (200) with meta.requestId.
@@ -447,13 +450,16 @@ paths:
           in: path
           required: true
           description: >-
-            Positive base-10 note identifier (int64) encoded as a decimal
-            string. Leading zeros are accepted and normalized in responses;
-            non-digit, zero, negative, or overflowing values return 400
-            VALIDATION_ERROR details.id.
+            Positive base-10 note identifier (int64) in the range 1 to
+            9223372036854775807. The handler accepts digit-only decimal path
+            strings, including leading zeros (normalized in responses);
+            non-digit, zero, negative, or overflowing values outside int64
+            return 400 VALIDATION_ERROR details.id.
           schema:
-            type: string
-            pattern: '^0*[1-9][0-9]*$'
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 9223372036854775807
       requestBody:
         required: true
         content:
@@ -509,13 +515,16 @@ paths:
           in: path
           required: true
           description: >-
-            Positive base-10 note identifier (int64) encoded as a decimal
-            string. Leading zeros are accepted and normalized in responses;
-            non-digit, zero, negative, or overflowing values return 400
-            VALIDATION_ERROR details.id.
+            Positive base-10 note identifier (int64) in the range 1 to
+            9223372036854775807. The handler accepts digit-only decimal path
+            strings, including leading zeros (normalized in responses);
+            non-digit, zero, negative, or overflowing values outside int64
+            return 400 VALIDATION_ERROR details.id.
           schema:
-            type: string
-            pattern: '^0*[1-9][0-9]*$'
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 9223372036854775807
       requestBody:
         required: true
         content:
@@ -564,13 +573,16 @@ paths:
           in: path
           required: true
           description: >-
-            Positive base-10 note identifier (int64) encoded as a decimal
-            string. Leading zeros are accepted and normalized in responses;
-            non-digit, zero, negative, or overflowing values return 400
-            VALIDATION_ERROR details.id.
+            Positive base-10 note identifier (int64) in the range 1 to
+            9223372036854775807. The handler accepts digit-only decimal path
+            strings, including leading zeros (normalized in responses);
+            non-digit, zero, negative, or overflowing values outside int64
+            return 400 VALIDATION_ERROR details.id.
           schema:
-            type: string
-            pattern: '^0*[1-9][0-9]*$'
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 9223372036854775807
       responses:
         "200":
           description: >-
