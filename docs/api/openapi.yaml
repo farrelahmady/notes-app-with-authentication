@@ -289,15 +289,19 @@ paths:
           required: false
           description: >-
             Optional case-insensitive substring search over note title and
-            content. Surrounding whitespace is trimmed first; an empty or
-            whitespace-only value uses the normal list path. Maximum 100
-            Unicode code points after trimming; 100 is accepted and more is
-            rejected with 400 VALIDATION_ERROR details.q. %, _, and backslash
-            are escaped and matched literally. Invalid UTF-8 or NUL characters
-            also return 400 VALIDATION_ERROR details.q.
+            content. Leading and trailing Unicode whitespace is trimmed first,
+            and the limit is evaluated on the trimmed value: an empty or
+            whitespace-only value uses the normal list path, while a non-empty
+            trimmed value of at most 100 Unicode code points is accepted. The
+            raw query value is not limited to 100 characters, so padded input
+            such as two spaces plus 100 characters plus two spaces remains
+            valid. More than 100 Unicode code points after trimming is rejected
+            with 400 VALIDATION_ERROR details.q. %, _, and backslash are escaped
+            and matched literally. Invalid UTF-8 or NUL characters also return
+            400 VALIDATION_ERROR details.q. The schema intentionally omits
+            maxLength because the limit applies only after trimming.
           schema:
             type: string
-            maxLength: 100
       responses:
         "200":
           description: >-

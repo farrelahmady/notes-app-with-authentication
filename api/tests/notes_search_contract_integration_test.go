@@ -477,8 +477,10 @@ func TestNotesSearchContractSemanticsHarnessIntegration(t *testing.T) {
 		underscoreNote,
 	)
 
-	// Exactly 100 code points after trimming is accepted. Use a character that
-	// does not appear in other fixture notes so only the boundary note matches.
+	// Exactly 100 code points after trimming is accepted, including when
+	// surrounding whitespace makes the raw query longer than 100 characters.
+	// Use a character that does not appear in other fixture notes so only the
+	// boundary note matches.
 	exact100 := strings.Repeat("z", 100)
 	hundredNote := notesSearchContractCreateNote(
 		t,
@@ -491,12 +493,20 @@ func TestNotesSearchContractSemanticsHarnessIntegration(t *testing.T) {
 		query string
 	}{
 		{name: "exact 100", query: exact100},
-		{name: "exact 100 with surrounding spaces", query: "  " + exact100 + "  "},
+		{name: "exact 100 with two leading and trailing spaces", query: "  " + exact100 + "  "},
+		{name: "exact 100 with mixed unicode whitespace", query: "\u00a0\t" + exact100 + "\u2003  "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			list := notesSearchContractSearch(t, h.UserA.Client, tc.query)
 			notesSearchContractAssertOnlyNotes(t, list, h.UserA, hundredNote)
 		})
+	}
+
+	// A padded 100-code-point multibyte query has more than 100 raw runes and
+	// bytes but remains valid because the limit is checked after trimming.
+	paddedMultibyte100 := "  " + strings.Repeat("é", 100) + "  "
+	if list := notesSearchContractSearch(t, h.UserA.Client, paddedMultibyte100); len(list) != 0 {
+		t.Fatalf("padded multibyte 100 search matched unexpected notes: %+v", list)
 	}
 
 	// More than 100 code points after trimming is rejected with the 400 error
@@ -508,6 +518,7 @@ func TestNotesSearchContractSemanticsHarnessIntegration(t *testing.T) {
 		{name: "101 ascii", query: strings.Repeat("z", 101)},
 		{name: "101 after trim", query: "  " + strings.Repeat("z", 101) + "  "},
 		{name: "101 multibyte", query: strings.Repeat("é", 101)},
+		{name: "101 multibyte after trim", query: "  " + strings.Repeat("é", 101) + "  "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := h.UserA.Client.Do(
