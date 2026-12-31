@@ -7,8 +7,9 @@ Dokumen ini adalah evidence Task `T3-PREVIEW-EVIDENCE`
 ## Ringkasan gate
 
 - Status gate rilis: **GAGAL (BLOCKED)**
-- Timestamp evidence: `2026-12-31T01:17:10Z`
-- Commit yang diuji: `983055467d8a74d359108a62b15e623a9aac563b`
+- Timestamp evidence: `2026-12-31T01:38:33Z` (rework cycle 1)
+- Commit yang diuji: TIDAK ADA — belum ada image preview yang dibangun dan
+  di-deploy; commit kandidat yang diaudit: `0c8538b9aecc4b83386e6146ee4dcd9f6692aef4`
 - Versi aplikasi: `0.1.0`
 - Image/tag preview: TIDAK TERSEDIA — belum ada build/deploy image preview yang dapat diaudit
 - URL preview: TIDAK TERSEDIA — akses/konfigurasi preview (`PREVIEW_BASE_URL`) tidak diberikan kepada Task
@@ -18,6 +19,23 @@ Dokumen ini adalah evidence Task `T3-PREVIEW-EVIDENCE`
 Gate rilis **GAGAL** dan tidak boleh diklaim lulus sampai image preview
 dibangun dan di-deploy dari commit yang diuji, seluruh langkah smoke test
 dijalankan terhadap URL preview yang berwenang, dan evidence baru dicatat.
+
+## Status siklus rework 1
+
+- Review cycle 1 mencatat blocker `F-GATE-BLOCKED` dengan kode
+  `PREVIEW_VERIFICATION_BLOCKED` karena evidence sebelumnya mencatat gate GAGAL
+  tanpa hasil eksekusi preview.
+- Pada siklus rework ini akses preview diperiksa ulang dari sandbox: variabel
+  `PREVIEW_BASE_URL` tidak tersedia, tidak ada identitas image/tag hasil
+  build/deploy maupun catatan operator/CI preview, dan tidak ada Docker daemon
+  atau socket Docker.
+- Sesuai TaskContract, sandbox tidak boleh menjalankan perintah Docker dan
+  smoke test tidak boleh dijalankan di sandbox sebagai pengganti lingkungan
+  preview. Karena itu verifikasi pass tidak dapat dilakukan di sini.
+- Evidence ini tidak diisi dengan URL preview, image/tag, atau status `PASS`
+  yang tidak nyata. Gate rilis tetap **GAGAL** dan Story tetap terblokir oleh
+  `F-PV-01` sampai operator/CI preview menjalankan tindak lanjut pada bagian
+  temuan.
 
 ## Dasar dan batas eksekusi
 
@@ -96,12 +114,13 @@ Langkah tindak lanjut untuk eksekusi ulang:
 | `node --check scripts/smoke-preview.mjs` | Lulus; sintaks skrip smoke test valid. |
 | `cd api && go test -count=1 ./cmd/server` | Lulus; termasuk audit statis evidence preview. |
 | `make check` | Lulus; mencakup `make lint`, `make test`, dan `make openapi-check` tanpa Docker, browser, atau akses preview. |
+| Pemeriksaan statis ketersediaan preview di sandbox | `PREVIEW_BASE_URL`, identitas image/tag, catatan operator/CI preview, dan socket Docker tidak ditemukan; tidak ada perintah Docker yang dijalankan. |
 
 ## Pemetaan acceptance criteria
 
 | Kriteria | Status | Bukti |
 | --- | --- | --- |
-| Evidence memuat minimal commit/versi, image/tag, URL preview, timestamp, daftar langkah dengan status, serta ringkasan temuan dan tindak lanjut | TERPENUHI | Bagian ringkasan gate, status langkah smoke test, dan temuan/tindak lanjut; image/tag dan URL preview dinyatakan tidak tersedia karena blocker F-PV-01, bukan diklaim ada. |
+| Evidence memuat minimal commit/versi, image/tag, URL preview, timestamp, daftar langkah dengan status, serta ringkasan temuan dan tindak lanjut | TERPENUHI SEBAGIAN | Seluruh field wajib terdokumentasi, tetapi nilai image/tag dan URL preview TIDAK TERSEDIA karena blocker F-PV-01 dan bukan diklaim ada. |
 | Semua langkah smoke test lulus; jika tidak, gate rilis gagal dan tidak boleh diklaim lulus | TERPENUHI | Tidak ada langkah yang diklaim lulus; gate rilis dinyatakan GAGAL (BLOCKED). |
 | Evidence tidak memuat password, cookie, token, atau secret | TERPENUHI | Bagian sanitasi evidence dan audit statis secret scan pada test evidence. |
 | Tidak ada Docker daemon atau perintah Docker yang dijalankan di sandbox | TERPENUHI | Seluruh verifikasi hanya membaca file dan menjalankan toolchain Go/Node tanpa Docker. |
@@ -114,8 +133,9 @@ Langkah tindak lanjut untuk eksekusi ulang:
   lockfile, package manager, protected paths, endpoint, field request/response,
   status code, error behavior, `docs/api/openapi.yaml`, skema database, maupun
   UI.
-- Perubahan Task ini hanya dokumen evidence ini, test audit statis evidence di
-  `api/cmd/server/preview_evidence_audit_test.go`, dan execution report runtime
-  `.peo/runtime/execution-report.json`.
+- Perubahan kumulatif Task T3 pada branch ini mencakup dokumen evidence ini
+  dan test audit statis evidence di `api/cmd/server/preview_evidence_audit_test.go`.
+  Siklus rework 1 hanya memperbarui dokumen evidence ini dan execution report
+  runtime `.peo/runtime/execution-report.json`.
 - Tidak ada secret yang ditulis ke repositori, laporan, log, atau file
   `.env.*`.
